@@ -4,6 +4,8 @@ import { BrowserRouter } from 'react-router-dom'
 import { Toaster, ToastBar, toast } from 'react-hot-toast'
 import App from './App.jsx'
 import MaintenancePage from './components/MaintenancePage.jsx'
+import { AnalyticsProvider } from './components/AnalyticsDemoContext.jsx' // DEMO (local branch only)
+import AnalyticsLab from './components/AnalyticsLab.jsx'                   // DEMO (local branch only)
 import './index.css'
 
 // Toaster lives at the root, outside App, so it stays mounted across every
@@ -33,9 +35,20 @@ ReactDOM.createRoot(document.getElementById('root')).render(
             // work inside App and any child component. Maintenance page stays
             // routerless since it's a static holding screen — no navigation,
             // no Supabase calls, no client behavior beyond rendering text.
-            <BrowserRouter>
-                <App />
-            </BrowserRouter>
+            //
+            // DEMO (local branch demo/posthog-analytics-local — never committed):
+            // <AnalyticsProvider> injects the fake analytics client via React
+            // context (DI style #2), sitting right beside BrowserRouter's own
+            // provider. <AnalyticsDemoPanel/> renders the live event feed. To
+            // fully revert: delete this wrapper + the two DEMO imports above, and
+            // rm src/lib/analyticsDemo.js + src/components/AnalyticsDemo*.jsx.
+            // See refs/teachings/posthog-product-analytics.md.
+            <AnalyticsProvider>
+                <BrowserRouter>
+                    <App />
+                </BrowserRouter>
+                <AnalyticsLab />
+            </AnalyticsProvider>
         )}
         <Toaster
             position="top-center"
