@@ -68,7 +68,7 @@ cp .env.example .env.local
 
 ### Database
 
-Migrations live in [supabase_migration/](./supabase_migration/) as numbered SQL files. Run them **in order** against your Supabase project's SQL editor, starting with `supabase_migration.sql` (base schema: profiles, recipes, ingredients, steps, likes, favorites, follows, comments, RLS policies, and the auto-profile trigger), then `002` through `023`.
+Migrations live in [supabase_migration/](./supabase_migration/) as numbered SQL files. Run them **in order** against your Supabase project's SQL editor, starting with `supabase_migration.sql` (base schema: profiles, recipes, ingredients, steps, likes, favorites, follows, comments, RLS policies, and the auto-profile trigger), then `002` through `029`.
 
 You'll also need three Supabase Storage buckets, each public-read with authenticated writes: `recipe-images`, `recipe-steps`, and `comment-photos`.
 
