@@ -120,3 +120,25 @@ export function seedTables() {
         reports: [],
     })
 }
+
+// `count` public recipes by Ben, all older than every fixture recipe so the
+// fixtures stay on the grid's first page. For the specs that need more than
+// one 20-recipe page.
+export function fillerRecipes(count) {
+    return Array.from({ length: count }, (_, i) => {
+        const n = String(i).padStart(2, '0')
+        return {
+            id: `20000000-0000-4000-8000-0000000000${n}`,
+            author_id: USERS.ben.id,
+            title: `Filler recipe ${n}`,
+            description: 'Padding for the specs that page through the grid.',
+            servings: 2,
+            is_public: true,
+            image_url: null,
+            tags: [],
+            allergens: [],
+            dietary: [],
+            created_at: new Date(Date.UTC(2026, 0, 1, 0, 59 - i)).toISOString(),
+        }
+    })
+}

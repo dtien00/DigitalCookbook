@@ -222,6 +222,14 @@ function App() {
     // null when the modal is closed.
     const [addToPlanRecipe, setAddToPlanRecipe] = useState(null)
 
+    // The latest navigate, for the auth listener below. useNavigate hands out
+    // a new function on every pathname change, and the listener's effect used
+    // to depend on it: every navigation re-subscribed and re-read the session,
+    // and each re-read is a new session object that reloaded the home grid
+    // (pinned by e2e/session.spec.js).
+    const navigateRef = useRef(navigate)
+    useEffect(() => { navigateRef.current = navigate })
+
     useEffect(() => {
         // Check initial session
         supabase.auth.getSession().then(({ data: { session } }) => {
@@ -233,7 +241,7 @@ function App() {
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
             setSession(session)
             if (event === 'PASSWORD_RECOVERY') {
-                navigate('/profile')
+                navigateRef.current('/profile')
             }
             // Close the auth view once a session is established
             if (session) {
@@ -247,13 +255,13 @@ function App() {
             // the event check, every deep link (e.g. /recipe/:id pasted
             // into a fresh tab) would bounce to / immediately on mount.
             if (event === 'SIGNED_OUT') {
-                navigate('/')
+                navigateRef.current('/')
                 setMenuOpen(false)
             }
         })
 
         return () => subscription.unsubscribe()
-    }, [navigate])
+    }, [])
 
     // The home grid's recipe feed (paging, sort, fetch): hooks/useRecipeFeed.
     // App-level because the rows outlive the home route — the recipe and edit
@@ -263,7 +271,7 @@ function App() {
         sortConfig, setSortConfig,
         loadMore,
         fetchRecipes,
-    } = useRecipeFeed({ session, seedCounts })
+    } = useRecipeFeed({ userId: session?.user?.id ?? null, sessionLoaded, seedCounts })
 
     const handleLogout = async () => {
         const { error } = await supabase.auth.signOut()

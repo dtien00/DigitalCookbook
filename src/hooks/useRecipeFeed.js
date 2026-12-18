@@ -19,7 +19,9 @@ export const DEFAULT_SORT_CONFIG = {
 // outlive the home route: RecipeDetailRoute and EditRecipeRoute look recipes
 // up in them before fetching, and the fridge modal counts matches against
 // them. `seedCounts` (from useLikes) receives each page's like counts.
-export function useRecipeFeed({ session, seedCounts }) {
+// `userId` is the signed-in user's id (null when anonymous) and
+// `sessionLoaded` is App's flag for "getSession() has answered".
+export function useRecipeFeed({ userId, sessionLoaded, seedCounts }) {
     const [recipes, setRecipes] = useState([])
     const [loading, setLoading] = useState(true)
 
@@ -124,17 +126,25 @@ export function useRecipeFeed({ session, seedCounts }) {
     // Fetch recipes for everyone, including anonymous visitors.
     // RLS filters: `is_public OR auth.uid() = author_id`, so anon users
     // see only public recipes; logged-in users see public + their own.
-    // Refetch on session OR sort change so:
-    //   - private recipes appear/disappear with session
+    // Refetch when the signed-in user OR the sort changes so:
+    //   - private recipes appear/disappear with sign-in and sign-out
     //   - the order flips correctly when the user switches sort
     // Both cases reset pagination back to page 0 — appending a page from
     // the new sort onto cached rows from the old sort would mix two
     // orderings into one visually indistinguishable list.
+    //
+    // Keyed on the user id, not the session object: supabase-js hands out a
+    // new session object on every token refresh and every time the tab comes
+    // back into view, and none of those change what RLS returns. Keyed on the
+    // object, each one blanked the grid to skeletons and cut it back to page
+    // one. And not before getSession() has answered, so a signed-in visit
+    // loads once instead of loading the public-only grid first.
     useEffect(() => {
+        if (!sessionLoaded) return
         pageRef.current = 0
         setHasMore(true)
         fetchRecipes({ page: 0, append: false, config: sortConfig })
-    }, [session, sortConfig, fetchRecipes])
+    }, [userId, sessionLoaded, sortConfig, fetchRecipes])
 
     // The next page, in the current sort. HomeView calls this when its
     // sentinel scrolls near the viewport; the observer lives there, next to

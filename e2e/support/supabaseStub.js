@@ -194,6 +194,17 @@ export class SupabaseStub {
         this.delays.set(`${method} ${table}`, ms)
     }
 
+    // The `offset` of every home-grid page requested so far, in order (page
+    // one is 0). Grid pages are the recipes_with_counts reads that embed
+    // ingredients; useLikes' count lookups read the same view without them.
+    gridPageOffsets() {
+        return this.requests
+            .filter(r => r.method === 'GET' && r.path === '/rest/v1/recipes_with_counts')
+            .map(r => new URLSearchParams(r.search))
+            .filter(query => (query.get('select') || '').includes('ingredients'))
+            .map(query => Number(query.get('offset') || 0))
+    }
+
     table(name) {
         if (!this.tables[name]) this.tables[name] = []
         return this.tables[name]
