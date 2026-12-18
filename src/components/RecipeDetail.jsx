@@ -23,6 +23,7 @@ import { groupIngredients, clampMoveToSection } from '../lib/ingredientSections'
 import { scaleQuantity } from '../lib/scaleQuantity'
 import { formatMs } from '../lib/parseDuration'
 import DragHandleIcon from './DragHandleIcon'
+import { useAppServices } from '../context/AppServices'
 
 // Code-split (FABLE.md §1.1): CookingMode is a full-screen surface used by
 // a fraction of recipe views, so its chunk loads on the first "Start
@@ -30,35 +31,29 @@ import DragHandleIcon from './DragHandleIcon'
 // user-gesture context, so lazy-mounting doesn't affect it.
 const CookingMode = lazy(() => import('./CookingMode'))
 
-export default function RecipeDetail({
-    recipe,
-    userId,
-    isAdmin = false,
-    excludedAllergens = [],
-    onBack,
-    onEdit,
-    onDelete,
-    favorited,
-    onToggleFavorite,
-    liked,
-    likeCount = 0,
-    onToggleLike,
-    onAddToPlan,
-    refetchLikes,
-    refetchFavorites,
-    onRequireAuth,
-    session,
-    cookbooks = [],
-    isRecipeInCookbook,
-    addRecipeToCookbook,
-    removeRecipeFromCookbook,
-    createCookbook,
-    addToShoppingList,
-    mfa,
-    submitReport,
-    onOpenTimerSheet,
-    onStartTimer,
-}) {
+// Props are the recipe and where its back, edit and delete actions go
+// (RecipeDetailRoute decides). The App-wide services come from
+// useAppServices(), unpacked below under the names this component has always
+// used for them, so the body reads as it did when they were props.
+export default function RecipeDetail({ recipe, onBack, onEdit, onDelete }) {
+    const services = useAppServices()
+    const {
+        session, isAdmin, excludedAllergens, mfa,
+        refetchLikes, refetchFavorites,
+        cookbooks, isRecipeInCookbook, addRecipeToCookbook, removeRecipeFromCookbook, createCookbook,
+        addToShoppingList, submitReport,
+        requireAuth: onRequireAuth,
+        openTimerSheet: onOpenTimerSheet,
+        startTimer: onStartTimer,
+    } = services
+    const userId = session?.user.id
+    const favorited = services.isFavorited(recipe.id)
+    const liked = services.userLiked(recipe.id)
+    const likeCount = services.likeCount(recipe.id)
+    const onToggleFavorite = () => services.toggleBookmark(recipe.id)
+    const onToggleLike = () => services.toggleLike(recipe.id)
+    const onAddToPlan = services.addToPlan ? () => services.addToPlan(recipe) : undefined
+
     const [ingredients, setIngredients] = useState([])
     const [steps, setSteps] = useState([])
     const [loading, setLoading] = useState(true)

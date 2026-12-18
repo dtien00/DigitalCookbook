@@ -117,10 +117,12 @@ docker run --rm -p 8080:80 digital-cookbook
 ```text
 DigitalCookbook/
 ├── src/
-│   ├── components/       # ~40 React components (views, modals, buttons, overlays)
-│   ├── hooks/            # App-level data hooks (favorites, likes, cookbooks, timers, …)
-│   ├── lib/              # Pure modules: parsing, scaling, list merging, drag math
-│   ├── App.jsx           # Routing, session, home grid, App-level hook composition
+│   ├── components/       # ~50 React components (views, modals, buttons, overlays)
+│   ├── routes/           # Route-level views: the home grid, and the recipe + edit wrappers
+│   ├── context/          # AppServices: the App-wide services the recipe + edit pages read
+│   ├── hooks/            # App-level data hooks (recipe feed, favorites, likes, cookbooks, timers, …)
+│   ├── lib/              # Pure modules: parsing, scaling, search, list merging, drag math
+│   ├── App.jsx           # Session, routing, App-level hook composition, the services value, overlays
 │   └── index.css         # Tailwind entry + book/backdrop/print CSS vocabularies
 ├── supabase_migration/   # Numbered schema migrations (run in order)
 ├── scripts/              # seed-test-accounts.js
