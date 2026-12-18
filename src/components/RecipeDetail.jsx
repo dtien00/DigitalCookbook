@@ -22,6 +22,7 @@ import { arrayMove } from '../lib/dragSortCore'
 import { groupIngredients, clampMoveToSection } from '../lib/ingredientSections'
 import { scaleQuantity } from '../lib/scaleQuantity'
 import { formatMs } from '../lib/parseDuration'
+import { snapshotKey } from '../lib/recipeFormSnapshot'
 import DragHandleIcon from './DragHandleIcon'
 
 // Code-split (FABLE.md §1.1): CookingMode is a full-screen surface used by
@@ -207,6 +208,13 @@ export default function RecipeDetail({
                     .eq('id', recipe.id)
 
                 if (error) throw error
+                // Stage 23a — drop any unsaved-edit backup for this recipe on this
+                // device, or its edit screen's restore banner would outlive it.
+                try {
+                    localStorage.removeItem(snapshotKey(userId, recipe.id))
+                } catch {
+                    // Storage unavailable: nothing was backed up here either.
+                }
                 onDelete()
             } catch (error) {
                 toast.error('Error deleting recipe: ' + error.message)

@@ -14,6 +14,15 @@ import { useIsPhone } from '../hooks/useIsPhone'
 import { isCommitEnter, isComposingKeyEvent } from '../lib/imeComposition'
 import DragHandleIcon from './DragHandleIcon'
 import ImportRecipeModal from './ImportRecipeModal'
+import {
+    snapshotKey,
+    buildSnapshot,
+    sameSnapshotContent,
+    normalizeSnapshot,
+    snapshotToForm,
+    describeSnapshotAge,
+    describePendingPhotos,
+} from '../lib/recipeFormSnapshot'
 
 // Column-order presets for an ingredient row. Purely a display concern — the
 // data keys never move, so the layout choice doesn't touch what gets saved.
@@ -44,6 +53,39 @@ const CHIP_ON_ALLERGEN = { backgroundColor: '#b91c1c', color: '#fff', borderColo
 const CHIP_ON_DIETARY = { backgroundColor: '#047857', color: '#fff', borderColor: '#047857' }
 const CHIP_OFF = { backgroundColor: '#fff', color: '#4b5563', borderColor: '#d1d5db' }
 const CHIP_HINT = { color: '#6b7280', fontWeight: 400 }
+
+// Stage 23a — storage I/O for the crash backup (the pure serialize / validate
+// / restore logic is src/lib/recipeFormSnapshot.js). localStorage can throw —
+// Safari private mode, a full quota — and a backup is best-effort, so every
+// failure is swallowed rather than surfaced over the author's work.
+const BACKUP_DEBOUNCE_MS = 1000
+
+function readBackup(key) {
+    try {
+        const raw = localStorage.getItem(key)
+        return raw ? normalizeSnapshot(JSON.parse(raw)) : null
+    } catch {
+        return null
+    }
+}
+
+function writeBackup(key, snap) {
+    try {
+        localStorage.setItem(key, JSON.stringify(snap))
+    } catch {
+        // Not writable (private mode / quota): the form just isn't backed up.
+    }
+}
+
+function removeBackup(key) {
+    try {
+        localStorage.removeItem(key)
+    } catch {
+        // Nothing we can clear; a stale entry is dropped on its next read.
+    }
+}
+
+const stepPhotoUrl = (path) => supabase.storage.from('recipe-steps').getPublicUrl(path).data.publicUrl
 
 export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     const isEditMode = !!recipeToEdit
@@ -101,6 +143,31 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     // banner; the no-* ones live-hide once their field fills (hybrid staleness).
     const [importWarnings, setImportWarnings] = useState([])
     const [skippedOpen, setSkippedOpen] = useState(false)
+
+    // Stage 23a — crash backup. While the form differs from its *baseline* (the
+    // pristine form on /new, the recipe as loaded in edit mode), a copy goes to
+    // localStorage ~1s after the last edit, and is flushed at once when the page
+    // hides or the editor unmounts. A refresh, back-swipe, logo tap, tab discard
+    // or error-boundary reload then offers it back. The key is user- and
+    // recipe-scoped (snapshotKey), so a shared device never hands one person
+    // another's half-recipe and edits to X never restore into Y.
+    const backupKey = userId ? snapshotKey(userId, recipeToEdit?.id) : null
+    // Edit mode has nothing to compare against until fetchExistingDetails has
+    // filled the rows and steps: no baseline, no writes, no banner before then.
+    const [detailsReady, setDetailsReady] = useState(!isEditMode)
+    // A backup found on open, offered by the restore banner. Never auto-applied.
+    // The ref mirrors it for the effects below, which must see a just-found
+    // offer in the same commit that found it.
+    const [restoreOffer, setRestoreOffer] = useState(null)
+    const restoreOfferRef = useRef(null)
+    const baselineRef = useRef(null)
+    // The newest snapshot not yet written ({ key, snap }), and its debounce timer.
+    const pendingBackup = useRef(null)
+    const backupTimer = useRef(null)
+    // Set just before the editor is left on purpose (saved, cancelled, batch
+    // finished): from then on nothing may be written back, or the unmount
+    // flush would resurrect the form that was just saved or thrown away.
+    const leavingRef = useRef(false)
 
     // Parse the comma-separated tag input into a clean, deduped, lowercase array.
     // Lowercase keeps "Vegan", "vegan", "VEGAN" from creating three buckets.
@@ -187,6 +254,9 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
             console.error('Error fetching details:', error)
         } finally {
             setLoading(false)
+            // Same batch as the setSteps above, so the render that sees this
+            // already holds the loaded rows and steps (the backup's baseline).
+            setDetailsReady(true)
         }
     }
 
@@ -471,6 +541,153 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
         setSteps(newSteps)
     }
 
+    // Stage 23a — the form as a backup snapshot (handlers only; the effects
+    // below build theirs from their own dependency values).
+    const currentSnapshot = () => buildSnapshot({
+        title, description, servings, isPublic, tagsInput, allergens, dietary,
+        ingredientLayout, rows, steps, imageFile, imagePreview,
+    })
+    const hasUnsavedChanges = () =>
+        !!baselineRef.current && !sameSnapshotContent(currentSnapshot(), baselineRef.current)
+
+    // Once the form is comparable (mount on /new, after fetchExistingDetails in
+    // edit mode), record the baseline and look for a backup to offer. A backup
+    // that can't be trusted, or that matches what's already on screen, is
+    // dropped rather than offered.
+    useEffect(() => {
+        if (!detailsReady || baselineRef.current) return
+        const baseline = buildSnapshot({
+            title, description, servings, isPublic, tagsInput, allergens, dietary,
+            ingredientLayout, rows, steps, imageFile, imagePreview,
+        })
+        baselineRef.current = baseline
+        if (!backupKey) return
+        const stored = readBackup(backupKey)
+        if (!stored || sameSnapshotContent(stored, baseline)) {
+            removeBackup(backupKey)
+            return
+        }
+        restoreOfferRef.current = stored
+        setRestoreOffer(stored)
+        // Runs once, when the form first becomes comparable: later edits must
+        // not move the baseline, so the form values are read but not deps.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [detailsReady, backupKey])
+
+    // Debounced write. Back at the baseline means nothing is worth keeping —
+    // unless an undecided offer is on screen, in which case storage goes back
+    // to holding that offer. Typing while the banner is up does back up the new
+    // work (it's what the author is doing now); the offer stays in memory until
+    // Restore or Discard.
+    useEffect(() => {
+        const baseline = baselineRef.current
+        if (!backupKey || !baseline || leavingRef.current) return
+        if (backupTimer.current) {
+            clearTimeout(backupTimer.current)
+            backupTimer.current = null
+        }
+        const snap = buildSnapshot({
+            title, description, servings, isPublic, tagsInput, allergens, dietary,
+            ingredientLayout, rows, steps, imageFile, imagePreview,
+        })
+        if (sameSnapshotContent(snap, baseline)) {
+            pendingBackup.current = null
+            if (restoreOfferRef.current) writeBackup(backupKey, restoreOfferRef.current)
+            else removeBackup(backupKey)
+            return
+        }
+        pendingBackup.current = { key: backupKey, snap }
+        backupTimer.current = setTimeout(() => {
+            backupTimer.current = null
+            const pending = pendingBackup.current
+            pendingBackup.current = null
+            if (pending) writeBackup(pending.key, pending.snap)
+        }, BACKUP_DEBOUNCE_MS)
+    }, [backupKey, detailsReady, restoreOffer, title, description, servings, isPublic, tagsInput,
+        allergens, dietary, ingredientLayout, rows, steps, imageFile, imagePreview])
+
+    // Write anything still pending the moment the page hides (a phone may
+    // discard a backgrounded tab — e.g. behind the camera picker — without
+    // another chance) and when the editor unmounts (logo tap, back-swipe).
+    useEffect(() => {
+        const flush = () => {
+            if (backupTimer.current) {
+                clearTimeout(backupTimer.current)
+                backupTimer.current = null
+            }
+            const pending = pendingBackup.current
+            pendingBackup.current = null
+            if (pending && !leavingRef.current) writeBackup(pending.key, pending.snap)
+        }
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'hidden') flush()
+        }
+        document.addEventListener('visibilitychange', onVisibilityChange)
+        window.addEventListener('pagehide', flush)
+        return () => {
+            document.removeEventListener('visibilitychange', onVisibilityChange)
+            window.removeEventListener('pagehide', flush)
+            flush()
+        }
+    }, [])
+
+    // Forget what's pending. Called before anything that ends the edit on
+    // purpose (save, a confirmed Cancel, Discard), so the unmount flush has
+    // nothing left to write back.
+    const cancelPendingBackup = () => {
+        if (backupTimer.current) {
+            clearTimeout(backupTimer.current)
+            backupTimer.current = null
+        }
+        pendingBackup.current = null
+    }
+
+    const restoreBackup = () => {
+        const snap = restoreOfferRef.current
+        if (!snap) return
+        if (hasUnsavedChanges() && !window.confirm(`Replace what you've entered with the backup from ${describeSnapshotAge(snap.savedAt)}?`)) return
+        const form = snapshotToForm(snap, { photoUrl: stepPhotoUrl })
+        setTitle(form.title)
+        setDescription(form.description)
+        setServings(form.servings)
+        setIsPublic(form.isPublic)
+        setTagsInput(form.tagsInput)
+        setAllergens(form.allergens)
+        setDietary(form.dietary)
+        setIngredientLayout(form.ingredientLayout)
+        setRows(form.rows)
+        setSteps(form.steps)
+        setImageFile(null)
+        // A cover that was a pending pick comes back as null: show what Save
+        // would keep instead — the recipe's stored cover, if it has one.
+        setImagePreview(form.imagePreview ?? (snap.pendingCover ? (recipeToEdit?.image_url || null) : null))
+        restoreOfferRef.current = null
+        setRestoreOffer(null)
+        toast.success('Unsaved changes restored.')
+        const photoNote = describePendingPhotos(snap)
+        if (photoNote) toast(photoNote, { duration: 8000 })
+    }
+
+    const discardRestoreOffer = () => {
+        restoreOfferRef.current = null
+        setRestoreOffer(null)   // the write effect re-runs: clears storage, or backs up current work
+    }
+
+    // Cancel on a changed form asks first — one stray tap would otherwise lose
+    // the form *and* its backup. An offer the author never answered survives.
+    const handleCancel = () => {
+        if (hasUnsavedChanges() && !window.confirm(isEditMode
+            ? 'Discard your unsaved changes to this recipe?'
+            : 'Discard this recipe? What you\'ve entered so far will be lost.')) return
+        leavingRef.current = true
+        cancelPendingBackup()
+        if (backupKey) {
+            if (restoreOfferRef.current) writeBackup(backupKey, restoreOfferRef.current)
+            else removeBackup(backupKey)
+        }
+        onComplete()
+    }
+
     // Stage 22 — anything already typed anywhere in the form. Gates the
     // import-overwrite confirm so a blank form fills silently but real work
     // never vanishes without a yes.
@@ -570,6 +787,11 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
         if (!advanceBatch()) {
             const saved = batchSaved
             clearBatch()
+            // Skipping the last item ends the edit: the skipped recipe was
+            // deliberately not saved, so it isn't kept either.
+            leavingRef.current = true
+            cancelPendingBackup()
+            if (backupKey) removeBackup(backupKey)
             toast.success(`Batch import done — ${saved} recipe${saved === 1 ? '' : 's'} saved.`)
             onComplete()
         }
@@ -735,6 +957,14 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
 
             toast.success(isEditMode ? 'Recipe updated successfully!' : 'Recipe created successfully!')
 
+            // Saved: the backup has done its job (a batch's next item starts
+            // its own once it differs from the pristine form). A failed save
+            // throws above and keeps it.
+            cancelPendingBackup()
+            restoreOfferRef.current = null
+            setRestoreOffer(null)
+            if (backupKey) removeBackup(backupKey)
+
             // Batch mode: stay on the form and load the next queued recipe
             // instead of navigating away. onComplete (→ home) fires only once
             // the queue is drained. A failed save throws above, so it never
@@ -745,9 +975,11 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
                 if (!advanceBatch()) {
                     clearBatch()
                     toast.success(`Batch import complete — ${saved} recipe${saved === 1 ? '' : 's'} saved.`)
+                    leavingRef.current = true
                     onComplete()
                 }
             } else {
+                leavingRef.current = true
                 onComplete()
             }
         } catch (error) {
@@ -780,6 +1012,34 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     return (
         <div className="create-recipe-container">
             <div className="form-card">
+                {restoreOffer && (
+                    <div className="mb-4 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm" role="region" aria-label="Unsaved changes">
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                            <span className="text-sky-900 font-medium min-w-0">
+                                Unsaved changes from {describeSnapshotAge(restoreOffer.savedAt)} on this device
+                            </span>
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={restoreBackup}
+                                    className="min-h-11 sm:min-h-0 px-3 py-1.5 bg-sky-700 hover:bg-sky-800 text-white font-medium rounded-md transition-colors"
+                                >
+                                    Restore
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={discardRestoreOffer}
+                                    className="min-h-11 sm:min-h-0 px-3 py-1.5 bg-white border border-sky-200 hover:bg-sky-100 text-sky-800 rounded-md transition-colors"
+                                >
+                                    Discard
+                                </button>
+                            </div>
+                        </div>
+                        {describePendingPhotos(restoreOffer) && (
+                            <p className="mt-1.5 text-sky-800">{describePendingPhotos(restoreOffer)}</p>
+                        )}
+                    </div>
+                )}
                 {batchTotal > 0 && (
                     <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm">
                         <span className="text-indigo-900 font-medium min-w-0">
@@ -1244,7 +1504,7 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
                     </section>
 
                     <div className="form-actions">
-                        <button type="button" onClick={onComplete} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium rounded-md transition-colors">Cancel</button>
+                        <button type="button" onClick={handleCancel} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium rounded-md transition-colors">Cancel</button>
                         <button type="submit" disabled={loading} className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
                             {loading
                                 ? (isEditMode ? 'Updating...' : 'Creating...')
