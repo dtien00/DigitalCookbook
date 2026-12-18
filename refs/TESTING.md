@@ -762,6 +762,53 @@ Run through this after any change to the recipe grid, card layout, or hover beha
 
 ---
 
+## Step dictation checklist (per-step mic)
+
+> Verifies the mic in each step head of [CreateRecipe.jsx](../src/components/CreateRecipe.jsx) — [useSpeechDictation.js](../src/hooks/useSpeechDictation.js), rules in [dictation.js](../src/lib/dictation.js) (unit-tested). Client-only; no migration. **Needs HTTPS:** test phones on the Vercel preview or the tunnel — over the LAN-IP dev server (`http://192.168…`) the mic is correctly absent. Only real speech exercises the engines: the flow and error paths below were first verified in the in-app browser against a scripted recognizer, not a microphone, so the browser matrix is the part still to walk.
+
+**Browsers**
+- [ ] **Chrome desktop** — a mic on every step; the first tap asks for microphone permission; say a sentence and pause → the words land in that step
+- [ ] **Android Chrome** — the same (the recognizer may beep at start and stop — that's the OS)
+- [ ] **iOS Safari** (Siri/Dictation on) — the same. Also watch whether it stops by itself after a pause; if it keeps listening, tapping the mic must still end it within ~2 s and keep the words
+- [ ] **iOS Safari, Siri & Dictation off** — first tap → "…needs Siri or Dictation turned on." and every mic disappears until reload
+- [ ] **Firefox** — no mic anywhere; step heads look exactly as before
+- [ ] **Brave** — a mic shows; the first tap → "Voice input isn't available in this browser." and every mic disappears until reload
+- [ ] **Opera** — a mic shows, but Opera's recognizer never answers (no words, no error). Talk, then tap to stop → "Didn't catch anything…"; once more → "Voice input isn't returning any words in this browser…" and every mic disappears until reload
+- [ ] **Chrome / Firefox on iOS** — whatever WebKit exposes decides: a working mic or none, never one that fails on every tap
+
+**Flow**
+- [ ] **Empty step** — dictate "preheat the oven" → `Preheat the oven` (capitalised, no period added)
+- [ ] **Appends, never replaces** — on `Preheat the oven`, dictate "to 350 degrees" → `Preheat the oven to 350 degrees` (one space, no new capital)
+- [ ] **New sentence** — end the step with `.`, dictate again → the new words start with a capital
+- [ ] **Preview** — while listening, `Listening… “…”` shows under the step head in rose italic; the textarea doesn't change until the words are final
+- [ ] **Tap to stop** — tap the listening mic mid-sentence → what was heard so far lands; the mic returns to rest
+- [ ] **Quick stop** — tap the mic and tap it again within 3 s without speaking → no message, nothing changes (a change of mind isn't a failed try, so it never counts toward hiding the mic)
+- [ ] **Typing while listening** — type into the same step while it listens → the typing survives, and the dictated words land after it
+- [ ] **Caret (desktop)** — after words land, the caret sits at the end of the step — unless you'd already clicked into another field, which keeps focus
+- [ ] **No keyboard (phone)** — after words land on a phone, the keyboard does *not* pop up
+- [ ] **One at a time** — while step 1 listens, tap step 2's mic → step 1's unfinished words are dropped and step 2 listens
+- [ ] **Single step** — a one-step recipe shows the mic alone at the right (no `×`), and dictation works
+
+**Interruptions**
+- [ ] **Remove a step above the listening one** (or the listening one itself) — the session stops and nothing lands anywhere
+- [ ] **Remove a step below it** — listening carries on and the words land in the right step
+- [ ] **Save while listening** — the save uses what's in the fields; the in-flight words are dropped, not added afterwards
+- [ ] **Import / batch advance while listening** — the incoming recipe loads clean, with nothing dictated into it
+- [ ] **Cancel or navigate away while listening** — the browser's recording indicator goes away
+
+**Errors**
+- [ ] **Permission denied** — block the microphone in site settings, tap → "Microphone access is blocked…"; the mic stays, and a second tap replaces the toast rather than stacking another
+- [ ] **Silence** — tap and say nothing → "Didn't catch anything…"; the mic stays
+- [ ] **Offline (Chrome)** — go offline, tap → "Voice input needs an internet connection."; the mic stays and works again once back online
+
+**Layout & access**
+- [ ] **Desktop** — the mic (38×30) sits 8px left of the `×`, both right-aligned on the "Step N" row; hover warms the mic to rust and the `×` to pink
+- [ ] **Phone (375px)** — both buttons 44×44, 8px apart, no sideways scroll
+- [ ] **Reduced motion** — with the OS setting on, the listening mic is filled rust but doesn't pulse
+- [ ] **Screen reader** — starting announces "Listening for step N."; finishing announces "Added to step N." — not every interim word
+
+---
+
 ## Ingredient sections checklist (Stage 21)
 
 > Verifies "For the sauce" / "For the dough" grouping across the editor, RecipeDetail, CookingMode, and print/PDF. **Requires migration 024 applied** (`supabase_migration_024_ingredient_sections.sql` — Dashboard → SQL Editor); until then saves fail with a missing-column error. Use any test account; author a recipe with an unsectioned lead ingredient, then two sections of 2–3 ingredients each.
@@ -1057,7 +1104,7 @@ Pure logic in `src/lib/` is unit-tested with Vitest — no browser, no Supabase,
 npm test
 ```
 
-**321 specs across 17 files**, all colocated as `src/lib/<name>.test.js` (the dragSortCore/shoppingListCore convention). Covered: `dragSortCore`, `shoppingListCore`, `ingredientSections`, `dialGeometry`, `recipeImport`, `dietaryTags`, and — added in the Stage 20 §3.1 sweep — `scaleQuantity`, `parseQuantity`, `parseDuration`, `week`, `measurementUnits`. The mobile-IME fix added `imeComposition` plus `repairReversedUnit` specs in `measurementUnits.test.js`; the mobile ingredient rework added `appendFraction` specs to `parseQuantity.test.js` and unit-group / `COMMON_UNITS` / `isCanonicalUnit` specs to `measurementUnits.test.js`; the step-timer work added `previewDuration` specs to `parseDuration.test.js` and `dialCanRepresent` specs to `dialGeometry.test.js`; the first-load tap fix added `pendingToggles` (the overlay that keeps a bookmark, like or follow tapped during the first load); the App.jsx split (Stage 20 §2.1) moved the home grid's search and fridge-basket matching into `recipeSearch` and pinned them; Stage 23a added `recipeFormSnapshot` (30 specs for the crash backup's serialize / validate / restore path). CI runs `npm test` and fails the build on red. The approach, and how to add specs for a new pure function, is written up in [teachings/testing-pure-functions.md](./teachings/testing-pure-functions.md).
+**358 specs across 18 files**, all colocated as `src/lib/<name>.test.js` (the dragSortCore/shoppingListCore convention). Covered: `dragSortCore`, `shoppingListCore`, `ingredientSections`, `dialGeometry`, `recipeImport`, `dietaryTags`, and — added in the Stage 20 §3.1 sweep — `scaleQuantity`, `parseQuantity`, `parseDuration`, `week`, `measurementUnits`. The mobile-IME fix added `imeComposition` plus `repairReversedUnit` specs in `measurementUnits.test.js`; the mobile ingredient rework added `appendFraction` specs to `parseQuantity.test.js` and unit-group / `COMMON_UNITS` / `isCanonicalUnit` specs to `measurementUnits.test.js`; the step-timer work added `previewDuration` specs to `parseDuration.test.js` and `dialCanRepresent` specs to `dialGeometry.test.js`; the first-load tap fix added `pendingToggles` (the overlay that keeps a bookmark, like or follow tapped during the first load); the App.jsx split (Stage 20 §2.1) moved the home grid's search and fridge-basket matching into `recipeSearch` and pinned them; Stage 23a added `recipeFormSnapshot` (30 specs for the crash backup's serialize / validate / restore path); step dictation added `dictation` (37 specs for the availability, error-code and empty-session rules). CI runs `npm test` and fails the build on red. The approach, and how to add specs for a new pure function, is written up in [teachings/testing-pure-functions.md](./teachings/testing-pure-functions.md).
 
 These are *unit* tests of pure functions only. The core journeys get a browser-level pass from the smoke suite below; everything else about component and hook behavior is still exercised by the manual checklists above.
 
