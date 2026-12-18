@@ -184,6 +184,14 @@ export class SupabaseStub {
         this.tables = tables
         this.users = users
         this.requests = [] // { method, path, search } — handy when a spec fails
+        this.delays = new Map() // 'GET favorites' → ms, see delay()
+    }
+
+    // Hold every answer for one table and method (computed on arrival, sent
+    // `ms` later), to open the window where a tap lands while the app is
+    // still loading (the pending-toggles race in src/lib/pendingToggles.js).
+    delay(table, ms, method = 'GET') {
+        this.delays.set(`${method} ${table}`, ms)
     }
 
     table(name) {
@@ -322,6 +330,20 @@ export class SupabaseStub {
         const name = url.pathname.replace('/rest/v1/', '')
         const params = [...url.searchParams.entries()]
         const method = request.method()
+        const hold = this.delays.get(`${method} ${name}`)
+        if (hold) {
+            // Read now, answer later. Like a real database, the answer holds the
+            // tables as they were when the request arrived, so a write made while
+            // it's held is missing from it (that's the race delay() is for).
+            const real = route
+            route = {
+                request: () => real.request(),
+                fulfill: async (options) => {
+                    await new Promise(resolve => setTimeout(resolve, hold))
+                    return real.fulfill(options)
+                },
+            }
+        }
         const headers = request.headers()
         const wantsObject = (headers['accept'] || '').includes('vnd.pgrst.object')
         const prefer = headers['prefer'] || ''

@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { overlayPendingEntries, recordPending } from '../lib/pendingToggles'
 
 // Bulk-fetches the current user's follow rows once and exposes O(1)
 // membership + a notify-preference lookup + toggle / preference-set
@@ -32,6 +33,10 @@ import { supabase } from '../lib/supabaseClient'
 export function useFollowing(userId) {
     const [followMap, setFollowMap] = useState(() => new Map())
     const [loading, setLoading] = useState(false)
+    // Taps made while the first fetch below is in flight, so its answer
+    // (read before their writes) can't undo them on screen. null otherwise.
+    // See src/lib/pendingToggles.js.
+    const pendingRef = useRef(null)
 
     const refetch = useCallback(async () => {
         if (!userId) {
@@ -58,6 +63,7 @@ export function useFollowing(userId) {
 
         let active = true
         setLoading(true)
+        pendingRef.current = new Map()
 
         ;(async () => {
             const { data, error } = await supabase
@@ -67,16 +73,17 @@ export function useFollowing(userId) {
 
             if (!active) return
 
-            if (error) {
-                console.error('Failed to fetch follows:', error.message)
-                setFollowMap(new Map())
-            } else {
-                setFollowMap(new Map(data.map(f => [f.following_id, { notify: f.notify_on_new_recipe }])))
-            }
+            if (error) console.error('Failed to fetch follows:', error.message)
+            const fetched = error ? [] : data.map(f => [f.following_id, { notify: f.notify_on_new_recipe }])
+            setFollowMap(overlayPendingEntries(fetched, pendingRef.current))
+            pendingRef.current = null
             setLoading(false)
         })()
 
-        return () => { active = false }
+        return () => {
+            active = false
+            pendingRef.current = null
+        }
     }, [userId])
 
     const isFollowing = useCallback(
@@ -101,6 +108,7 @@ export function useFollowing(userId) {
             else next.set(authorId, { notify: false })
             return next
         })
+        const undoPending = recordPending(pendingRef, authorId, wasFollowing ? null : { notify: false })
 
         try {
             if (wasFollowing) {
@@ -124,6 +132,7 @@ export function useFollowing(userId) {
                 else next.delete(authorId)
                 return next
             })
+            undoPending()
         }
     }, [userId, followMap])
 
@@ -141,6 +150,7 @@ export function useFollowing(userId) {
             next.set(authorId, { notify: value })
             return next
         })
+        const undoPending = recordPending(pendingRef, authorId, { notify: value })
 
         try {
             const { error } = await supabase
@@ -156,6 +166,7 @@ export function useFollowing(userId) {
                 next.set(authorId, { notify: priorNotify })
                 return next
             })
+            undoPending()
         }
     }, [userId, followMap])
 

@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { overlayPendingIds, recordPending } from '../lib/pendingToggles'
 
 // Bulk-fetches the current user's favorited recipe IDs once and exposes
 // O(1) membership + a toggle function. Lives at the App level so grid
@@ -17,6 +18,10 @@ import { supabase } from '../lib/supabaseClient'
 export function useFavorites(userId) {
     const [favoritedIds, setFavoritedIds] = useState(() => new Set())
     const [loading, setLoading] = useState(false)
+    // Taps made while the first fetch below is in flight, so its answer
+    // (read before their writes) can't undo them on screen. null otherwise.
+    // See src/lib/pendingToggles.js.
+    const pendingRef = useRef(null)
 
     // Re-fetches the user's favorited recipe IDs. Used by the admin
     // "Reset bookmarks" path on RecipeDetail — wipes server-side rows
@@ -47,6 +52,7 @@ export function useFavorites(userId) {
 
         let active = true
         setLoading(true)
+        pendingRef.current = new Map()
 
         ;(async () => {
             const { data, error } = await supabase
@@ -56,16 +62,17 @@ export function useFavorites(userId) {
 
             if (!active) return
 
-            if (error) {
-                console.error('Failed to fetch favorites:', error.message)
-                setFavoritedIds(new Set())
-            } else {
-                setFavoritedIds(new Set(data.map(f => f.recipe_id)))
-            }
+            if (error) console.error('Failed to fetch favorites:', error.message)
+            const fetched = error ? [] : data.map(f => f.recipe_id)
+            setFavoritedIds(overlayPendingIds(fetched, pendingRef.current))
+            pendingRef.current = null
             setLoading(false)
         })()
 
-        return () => { active = false }
+        return () => {
+            active = false
+            pendingRef.current = null
+        }
     }, [userId])
 
     const isFavorited = useCallback(
@@ -85,6 +92,7 @@ export function useFavorites(userId) {
             else next.add(recipeId)
             return next
         })
+        const undoPending = recordPending(pendingRef, recipeId, !wasFavorited)
 
         try {
             if (wasFavorited) {
@@ -109,6 +117,7 @@ export function useFavorites(userId) {
                 else next.delete(recipeId)
                 return next
             })
+            undoPending()
         }
     }, [userId, favoritedIds])
 
