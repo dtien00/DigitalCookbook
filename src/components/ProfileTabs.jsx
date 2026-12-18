@@ -23,6 +23,14 @@ export default function ProfileTabs({ tabs, defaultTabId, containerRef }) {
         ? defaultTabId
         : tabs[0]?.id
     const [activeId, setActiveId] = useState(initial)
+    // A new defaultTabId (a link to /profile?tab=drafts while the profile is
+    // already open) switches to that tab. Adjusted during render, React's
+    // pattern for state that follows a prop, so there's no extra commit.
+    const [shownDefault, setShownDefault] = useState(defaultTabId)
+    if (defaultTabId !== shownDefault) {
+        setShownDefault(defaultTabId)
+        if (tabs.some(t => t.id === defaultTabId)) setActiveId(defaultTabId)
+    }
     // Tabs with an onSelect override aren't selectable as panels — they
     // delegate their click to the caller (e.g. router navigate). Pin the
     // resolved active tab to the ones that DO render a panel so a stale

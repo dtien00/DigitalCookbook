@@ -23,6 +23,7 @@ import { groupIngredients, clampMoveToSection } from '../lib/ingredientSections'
 import { scaleQuantity } from '../lib/scaleQuantity'
 import { formatMs } from '../lib/parseDuration'
 import { snapshotKey } from '../lib/recipeFormSnapshot'
+import { isDraftRecipe } from '../lib/recipeDrafts'
 import DragHandleIcon from './DragHandleIcon'
 import { useAppServices } from '../context/AppServices'
 
@@ -132,13 +133,18 @@ export default function RecipeDetail({ recipe, onBack, onEdit, onDelete }) {
     }, [layout])
 
     const isAuthor = userId === recipe.author_id
+    // Stage 23b — a draft (only its author can open one) keeps the kitchen
+    // tools (cooking mode, timers, PDF, plan, shopping list) so it can be
+    // test-cooked, and drops the social ones: likes, bookmarks, sharing,
+    // cookbooks, reports, the rails and comments.
+    const isDraft = isDraftRecipe(recipe)
     const baseServings = recipe.servings || 1
     const multiplier = targetServings / baseServings
 
     // Stage 17a — recommendation rails ("More from this author" / "Similar
     // recipes"). Fired in parallel with the ingredients/steps fetch above;
     // each rail self-hides when empty so no parent gating needed.
-    const { authorRecipes, similarRecipes } = useRecipeRails(recipe)
+    const { authorRecipes, similarRecipes } = useRecipeRails(isDraft ? null : recipe)
     const authorName = recipe.author?.username?.trim() || recipe.author?.full_name?.trim()
     const authorRailTitle = authorName ? `More from ${authorName}` : 'More from this author'
 
@@ -195,7 +201,7 @@ export default function RecipeDetail({ recipe, onBack, onEdit, onDelete }) {
     }
 
     const handleDelete = async () => {
-        if (window.confirm('Are you sure you want to delete this recipe?')) {
+        if (window.confirm(isDraft ? 'Delete this draft? This can\'t be undone.' : 'Are you sure you want to delete this recipe?')) {
             try {
                 const { error } = await supabase
                     .from('recipes')
@@ -664,15 +670,15 @@ export default function RecipeDetail({ recipe, onBack, onEdit, onDelete }) {
         >
             <div className="recipe-detail-container">
                 <div className="flex justify-between items-center mb-4 no-print">
-                    <button onClick={onBack} className="px-4 py-2.5 bg-paper-shade hover:bg-tan/40 text-ink font-medium rounded-md transition-colors">← Back to List</button>
+                    <button onClick={onBack} className="px-4 py-2.5 bg-paper-shade hover:bg-tan/40 text-ink font-medium rounded-md transition-colors">{isDraft ? '← Back to Drafts' : '← Back to List'}</button>
                     <div className="flex items-center gap-3">
-                        {onToggleLike && (
+                        {!isDraft && onToggleLike && (
                             <LikeButton liked={liked} count={likeCount} onClick={onToggleLike} size="lg" />
                         )}
                         {onAddToPlan && (
                             <AddToPlanButton onClick={onAddToPlan} size="lg"/>
                         )}
-                        {onToggleFavorite && (
+                        {!isDraft && onToggleFavorite && (
                             <BookmarkButton favorited={favorited} onClick={onToggleFavorite} size="lg" />
                         )}
                         
@@ -693,7 +699,17 @@ export default function RecipeDetail({ recipe, onBack, onEdit, onDelete }) {
                     {recipe.image_url && (
                         <img src={recipe.image_url} alt={`${recipe.title} cover image`} loading="lazy" className="detail-image" />
                     )}
-                    {recipe.is_public === false && (
+                    {/* The chip prints, so a printed or PDF draft says so; the
+                        line under it is for the screen. */}
+                    {isDraft && (
+                        <div className="flex flex-col items-center gap-1 mb-2">
+                            <span className="draft-chip">Draft</span>
+                            <p className="no-print font-serif italic text-ink/70 text-sm m-0">
+                                Only you can see this recipe until you publish it.
+                            </p>
+                        </div>
+                    )}
+                    {recipe.is_public === false && !isDraft && (
                         <div className="flex justify-center mb-2">
                             <span
                                 aria-label="Private recipe"
@@ -759,10 +775,10 @@ export default function RecipeDetail({ recipe, onBack, onEdit, onDelete }) {
                         </div>
                         
                         <div className="flex items-center gap-3">
-                            {recipe.is_public !== false && (
+                            {recipe.is_public !== false && !isDraft && (
                                 <ShareButton url={`${window.location.origin}/recipe/${recipe.id}`} />
                             )}
-                            {isRecipeInCookbook && (
+                            {isRecipeInCookbook && !isDraft && (
                                 <AddToCookbookButton
                                     recipeId={recipe.id}
                                     session={session}
@@ -814,7 +830,7 @@ export default function RecipeDetail({ recipe, onBack, onEdit, onDelete }) {
                                 to keep the action row uncluttered). Admins still see
                                 it on others' recipes — they may want to flag a
                                 report from a non-admin perspective for audit. */}
-                            {!isAuthor && userId && submitReport && (
+                            {!isAuthor && !isDraft && userId && submitReport && (
                                 <ReportButton
                                     variant="icon"
                                     targetType="recipe"
@@ -831,12 +847,14 @@ export default function RecipeDetail({ recipe, onBack, onEdit, onDelete }) {
                 
                 {isAuthor && (
                     <div className="author-actions no-print">
-                        <button onClick={() => onEdit(recipe)} className="px-5 py-2.5 bg-rust hover:bg-rust-dark text-paper font-semibold rounded-md transition-colors">Edit Recipe</button>
-                        <button onClick={handleDelete} className="px-4 py-2.5 bg-rose-dark hover:bg-rose text-paper font-semibold rounded-md transition-colors">Delete Recipe</button>
+                        <button onClick={() => onEdit(recipe)} className="px-5 py-2.5 bg-rust hover:bg-rust-dark text-paper font-semibold rounded-md transition-colors">{isDraft ? 'Edit Draft' : 'Edit Recipe'}</button>
+                        <button onClick={handleDelete} className="px-4 py-2.5 bg-rose-dark hover:bg-rose text-paper font-semibold rounded-md transition-colors">{isDraft ? 'Delete Draft' : 'Delete Recipe'}</button>
                     </div>
                 )}
 
-                {isAdmin && (
+                {/* Moderation is about what others can see; nobody else can see
+                    a draft, so there's nothing to moderate on one. */}
+                {isAdmin && !isDraft && (
                     <div className="mt-4 p-4 bg-paper-shade/60 border border-dashed border-rose-dark/40 rounded-md no-print">
                         <div className="flex items-center gap-2 mb-3">
                             <span aria-hidden="true" className="text-rose-dark">⚑</span>
@@ -966,19 +984,23 @@ export default function RecipeDetail({ recipe, onBack, onEdit, onDelete }) {
                     </div>
                 )}
 
-                <RecipeRail title={authorRailTitle} recipes={authorRecipes} />
-                <RecipeRail title="Similar recipes" recipes={similarRecipes} />
+                {!isDraft && (
+                    <>
+                        <RecipeRail title={authorRailTitle} recipes={authorRecipes} />
+                        <RecipeRail title="Similar recipes" recipes={similarRecipes} />
 
-                <div className="no-print mt-6">
-                    <Comments
-                        recipeId={recipe.id}
-                        userId={userId}
-                        isAdmin={isAdmin}
-                        mfa={mfa}
-                        onRequireAuth={onRequireAuth}
-                        submitReport={submitReport}
-                    />
-                </div>
+                        <div className="no-print mt-6">
+                            <Comments
+                                recipeId={recipe.id}
+                                userId={userId}
+                                isAdmin={isAdmin}
+                                mfa={mfa}
+                                onRequireAuth={onRequireAuth}
+                                submitReport={submitReport}
+                            />
+                        </div>
+                    </>
+                )}
             </div>
             {cooking && (
                 <Suspense fallback={null}>

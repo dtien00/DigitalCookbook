@@ -1,7 +1,9 @@
 import { useState, useEffect, useRef } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { supabase } from '../lib/supabaseClient'
+import { snapshotKey } from '../lib/recipeFormSnapshot'
+import { draftTitle, describeDraftAge } from '../lib/recipeDrafts'
 import RecipeCard from './RecipeCard'
 import ProfileBookSpread from './ProfileBookSpread'
 import RecipesCarousel from './RecipesCarousel'
@@ -31,12 +33,17 @@ export default function Profile({
 }) {
     const [mfaDialogOpen, setMfaDialogOpen] = useState(false)
     const navigate = useNavigate()
+    // ?tab=drafts (and any other tab id) opens that tab: Save draft lands here.
+    const [searchParams] = useSearchParams()
     const [loading, setLoading] = useState(true)
     const [username, setUsername] = useState('')
     const [fullName, setFullName] = useState('')
     const [bio, setBio] = useState('')
     const [avatarUrl, setAvatarUrl] = useState('')
     const [userRecipes, setUserRecipes] = useState([])
+    // Stage 23b — the author's drafts (published_at IS NULL), for the Drafts tab.
+    const [drafts, setDrafts] = useState([])
+    const [draftsLoading, setDraftsLoading] = useState(true)
     const [newPassword, setNewPassword] = useState('')
     const [passwordLoading, setPasswordLoading] = useState(false)
 
@@ -50,6 +57,7 @@ export default function Profile({
     useEffect(() => {
         getProfile()
         getUserRecipes()
+        getDrafts()
         // Re-fetch when the signed-in user changes only; the two loaders are
         // recreated each render and are not meaningful dependencies here.
         // Not on every new session object: supabase-js hands one out on each
@@ -105,13 +113,53 @@ export default function Profile({
             .from('recipes_with_counts')
             .select('*')
             .eq('author_id', session.user.id)
-            .order('created_at', { ascending: false })
+            // Published recipes only, newest first: drafts have their own tab
+            // (Stage 23b), and a finished draft counts as new.
+            .not('published_at', 'is', null)
+            .order('published_at', { ascending: false })
 
         if (error) console.error('Error fetching user recipes:', error.message)
         else {
             setUserRecipes(data || [])
             seedCounts?.(data || [])
         }
+    }
+
+    async function getDrafts() {
+        setDraftsLoading(true)
+        const { data, error } = await supabase
+            .from('recipes')
+            .select('id, title, created_at, is_public, published_at')
+            .eq('author_id', session.user.id)
+            .is('published_at', null)
+            .order('created_at', { ascending: false })
+        if (error) console.error('Error fetching drafts:', error.message)
+        else setDrafts(data || [])
+        setDraftsLoading(false)
+    }
+
+    async function deleteDraft(draft) {
+        if (!window.confirm(`Delete the draft "${draftTitle(draft)}"? This can't be undone.`)) return
+        // .select('id'): a delete that RLS refuses comes back as success with
+        // no rows, so an empty answer counts as a failure (see migration 027's
+        // notes on the same trap).
+        const { data, error } = await supabase
+            .from('recipes')
+            .delete()
+            .eq('id', draft.id)
+            .select('id')
+        if (error || !data?.length) {
+            toast.error(error ? `Could not delete the draft: ${error.message}` : 'Could not delete the draft.')
+            return
+        }
+        // Its unsaved-edit backup (Stage 23a) would otherwise outlive it.
+        try {
+            localStorage.removeItem(snapshotKey(session.user.id, draft.id))
+        } catch {
+            // Storage unavailable: nothing was backed up here either.
+        }
+        setDrafts(prev => prev.filter(d => d.id !== draft.id))
+        toast.success('Draft deleted.')
     }
 
     async function updateProfile(e) {
@@ -187,6 +235,21 @@ export default function Profile({
                     createCookbook={createCookbook}
                     deleteCookbook={deleteCookbook}
                     loading={cookbooksLoading}
+                />
+            ),
+        },
+        {
+            id: 'drafts',
+            label: 'Drafts',
+            color: '#9b7a45', // ochre — the colour of a pencilled note
+            icon: <IconDraft />,
+            content: (
+                <DraftsTab
+                    drafts={drafts}
+                    loading={draftsLoading}
+                    onOpen={(draft) => navigate(`/recipe/${draft.id}`)}
+                    onContinue={(draft) => navigate(`/recipe/${draft.id}/edit`)}
+                    onDelete={deleteDraft}
                 />
             ),
         },
@@ -280,7 +343,7 @@ export default function Profile({
             leftPage={
                 <ProfileTabs
                     tabs={tabs}
-                    defaultTabId="bio"
+                    defaultTabId={searchParams.get('tab') || 'bio'}
                     containerRef={leftContentRef}
                 />
             }
@@ -557,6 +620,68 @@ function AppearanceTab({ backdrop, onChoose }) {
     )
 }
 
+// Stage 23b — the author's drafts. The title opens the draft's recipe page,
+// where it can be test-cooked; Continue opens the editor, whose Save Recipe
+// publishes it.
+function DraftsTab({ drafts, loading, onOpen, onContinue, onDelete }) {
+    return (
+        <div>
+            <h3 className="font-display text-xl text-ink mb-1">Drafts</h3>
+            <p className="font-serif italic text-ink/70 text-sm mb-4">
+                Only you can see these. Open one to try it out, or continue it to finish and publish it.
+            </p>
+            {loading ? (
+                <p className="font-display italic text-rose" role="status">Loading drafts…</p>
+            ) : drafts.length === 0 ? (
+                <div className="text-center py-10">
+                    <p className="text-2xl text-tan mb-3">✦</p>
+                    <p className="font-display text-lg text-ink mb-1">No drafts.</p>
+                    <p className="font-serif italic text-rose">Use Save draft on a new recipe to finish it later.</p>
+                </div>
+            ) : (
+                <ul className="flex flex-col gap-3" aria-label="Drafts">
+                    {drafts.map(draft => (
+                        <li
+                            key={draft.id}
+                            className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-dashed border-ink/30 bg-paper/60 px-4 py-3"
+                        >
+                            <div className="min-w-0 flex-1">
+                                <button
+                                    type="button"
+                                    onClick={() => onOpen(draft)}
+                                    className="font-display text-lg text-ink text-left break-words hover:text-rust hover:underline underline-offset-2 transition-colors"
+                                >
+                                    {draftTitle(draft)}
+                                </button>
+                                <p className="font-serif text-xs text-ink/60 m-0">
+                                    {describeDraftAge(draft.created_at)} · {draft.is_public === false ? 'Private' : 'Public'} once published
+                                </p>
+                            </div>
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={() => onContinue(draft)}
+                                    className="min-h-11 sm:min-h-0 px-3 py-1.5 bg-rust hover:bg-rust-dark text-paper text-sm font-semibold rounded-md transition-colors"
+                                >
+                                    Continue
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => onDelete(draft)}
+                                    aria-label={`Delete draft: ${draftTitle(draft)}`}
+                                    className="min-h-11 sm:min-h-0 px-3 py-1.5 text-rose-dark hover:bg-rose/10 text-sm font-medium rounded-md transition-colors"
+                                >
+                                    Delete
+                                </button>
+                            </div>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </div>
+    )
+}
+
 function PlaceholderTab({ title, subtitle }) {
     return (
         <div className="text-center py-12">
@@ -644,6 +769,15 @@ function IconBook() {
         <svg {...iconProps}>
             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
             <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+        </svg>
+    )
+}
+
+function IconDraft() {
+    return (
+        <svg {...iconProps}>
+            <path d="M12 20h9" />
+            <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
         </svg>
     )
 }

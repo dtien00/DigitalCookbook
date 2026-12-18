@@ -8,7 +8,8 @@
 // in-memory tables, enough Auth (password sign-in, user, logout, refresh, and
 // a TOTP challenge and verify) for a session, and a 1×1 PNG for any Storage
 // object. `or=` filters are not evaluated (they only narrow search results,
-// which no smoke spec relies on).
+// which no smoke spec relies on). recipes.published_at is stamped the way
+// migration 029's default and trigger stamp it (see stampInsert / stampUpdate).
 // Anything else off-origin is aborted, so a test can never reach a third party.
 
 import { seedTables, TOTP_CODE } from './fixtures.js'
@@ -179,6 +180,24 @@ function parseEmbeds(select) {
 }
 
 const singular = (table) => table.replace(/s$/, '')
+
+// Migration 029 — the database owns recipes.published_at. A new row defaults
+// to now(); an insert keeps null (a draft) and stamps any other value with
+// now(); an update can publish a draft (stamped now()) but never unpublish or
+// re-date a published recipe.
+function stampInsert(row, now) {
+    if (!('published_at' in row)) return { ...row, published_at: now }
+    return row.published_at === null ? row : { ...row, published_at: now }
+}
+
+function stampUpdate(row, patch, now) {
+    if (!('published_at' in patch)) return patch
+    if (row.published_at != null) {
+        const { published_at: _ignored, ...rest } = patch
+        return rest
+    }
+    return patch.published_at === null ? patch : { ...patch, published_at: now }
+}
 
 let idCounter = 0
 const newId = () => `e2e00000-0000-4000-8000-${String(++idCounter).padStart(12, '0')}`
@@ -402,11 +421,11 @@ export class SupabaseStub {
 
         if (method === 'POST') {
             const body = request.postDataJSON()
-            const incoming = (Array.isArray(body) ? body : [body]).map(row => ({
-                id: newId(),
-                created_at: new Date().toISOString(),
-                ...row,
-            }))
+            const now = new Date().toISOString()
+            const incoming = (Array.isArray(body) ? body : [body]).map(row => {
+                const full = { id: newId(), created_at: now, ...row }
+                return name === 'recipes' ? stampInsert(full, now) : full
+            })
             this.table(name).push(...incoming)
             const out = name === 'recipes' ? incoming.map(r => this.decorate(r)) : incoming
             if (!prefer.includes('return=representation')) return route.fulfill({ status: 201, headers: this.cors() })
@@ -416,7 +435,8 @@ export class SupabaseStub {
         if (method === 'PATCH') {
             const patch = request.postDataJSON() || {}
             const hit = applyFilters(this.table(name), params)
-            hit.forEach(row => Object.assign(row, patch))
+            const now = new Date().toISOString()
+            hit.forEach(row => Object.assign(row, name === 'recipes' ? stampUpdate(row, patch, now) : patch))
             if (!prefer.includes('return=representation')) return route.fulfill({ status: 204, headers: this.cors() })
             return this.json(route, 200, wantsObject ? hit[0] : hit)
         }

@@ -1070,7 +1070,7 @@ The modal ([ImportRecipeModal.jsx](../src/components/ImportRecipeModal.jsx)) reu
 
 **Flow is deliberately two-step.** *Preview* runs the parser ([src/lib/recipeImport.js](../src/lib/recipeImport.js)) and shows a one-line summary — `Detected from pasted text: "Pasta alla Norma" — 5 ingredients in 2 sections, 3 steps, serves 4` — plus an amber ⚠ list of warnings (skipped notes blocks, missing pieces). *Fill form* stays disabled until a parse succeeds, and editing the paste invalidates the previous result so a stale preview can never be applied. Errors (broken JSON, a web page with no embedded recipe data, oversized pastes) render as a red line under the textarea with the modal held open.
 
-**Filling is a plain state hand-off.** The parsed recipe routes through the same setters hand-typing uses (`ingredientsToRows()` turns section labels back into editable section rows), so the form itself is the preview/correction surface and Save runs the unchanged Stage 21 pipeline. A dirty form (anything already typed) gets a native confirm before being replaced — same posture as the delete confirms. On fill, **the visibility toggle flips to Private** and the toast says why ("Recipe imported — draft set to private until you publish it."): republishing someone else's prose is the author's explicit call, not a default.
+**Filling is a plain state hand-off.** The parsed recipe routes through the same setters hand-typing uses (`ingredientsToRows()` turns section labels back into editable section rows), so the form itself is the preview/correction surface and Save runs the unchanged Stage 21 pipeline. A dirty form (anything already typed) gets a native confirm before being replaced — same posture as the delete confirms. On fill, **the visibility toggle flips to Private** and the toast says why ("Recipe imported and set to private. Switch it to Public when you're ready."): republishing someone else's prose is the author's explicit call, not a default. (The toast used to call the import a "draft"; since Stage 23b that word means an unpublished recipe, so it no longer does.)
 
 ### File drop + picker (Stage 22 v1.1)
 
@@ -1106,6 +1106,18 @@ A refresh, a back-swipe, a phone discarding the tab behind the camera picker, or
 - **Phone tap targets:** both buttons are `min-h-11` (44px) below `sm`, back to their compact desktop height above it. The row wraps (`flex-wrap`), so on a 375px screen the buttons sit under the message instead of squeezing it.
 
 The banner has no close ✕. Its two buttons *are* the choice, and leaving it unanswered is safe: the offer survives a Cancel and is shown again next time. Typing with the banner open backs up the new work, and Restore over typed work asks first.
+
+---
+
+## Recipe drafts (Stage 23b)
+
+A draft is a recipe its author has saved but not published ([recipeDrafts.js](../src/lib/recipeDrafts.js); `published_at IS NULL`, migration 029). The visual language is **dashed**: a draft is unfinished, so its chip, its editor button and its Drafts-tab rows all draw a dashed border, and nothing else in the app does.
+
+- **The Draft chip** (`.draft-chip` in [index.css](../src/index.css)) is a small uppercase pill with a 1.5px dashed `currentColor` border and muted-brown text (`#6b5d52`), no fill. It sits beside the editor's **Edit Draft** heading and at the top of a draft's recipe page. It prints, so a printed page or PDF of a draft still says it's a draft.
+- **Save draft** sits between Cancel and Save Recipe: a white button with a dashed gray border, in the editor's legacy palette like its neighbours. It's disabled on an untouched form (there's nothing to keep), reads **Saving…** while it saves and **Draft & next** during a batch import. It's offered on `/new` and on a draft, never on a published recipe. At phone width (≤640px) the three buttons don't fit one row without each label breaking in two, so the row wraps (`.form-actions.has-draft-action`): Cancel and Save draft share the first row at half width each, and Save Recipe takes the whole second row, nearest the thumb.
+- **The /new nudge.** With drafts already saved, a gray line above the heading reads *"You have 2 drafts in progress. See your drafts"*, the link going to the Drafts tab. Hidden during a batch import, which has its own banner.
+- **Drafts tab** on `/profile`, after Cookbooks, with an ochre ribbon (`#9b7a45`, the colour of a pencilled note) and a pencil icon. Each draft is a dashed-border row on `bg-paper/60`: the title in `font-display` (a button that opens the draft's page; an untitled draft reads *Untitled draft*), then a small serif line, *"Started 2 days ago · Private once published"*, then a rust **Continue** (opens the editor) and a rose-dark text **Delete** (asks first). Both buttons are 44px tall below `sm`. The empty state follows the other tabs: a tan `✦`, *"No drafts."* and an italic rose hint, *"Use Save draft on a new recipe to finish it later."* `/profile?tab=drafts` opens straight to the tab.
+- **A draft's recipe page** keeps everything for cooking it (Start cooking, Timer, the step timers, Book layout, PDF, Add to meal plan, the shopping-list buttons) and leaves out everything that involves other people: like, bookmark, share, Add to cookbook, report, the two recipe rails, comments and the admin panel. The Private chip gives way to the Draft chip, with an italic line under it on screen only, *"Only you can see this recipe until you publish it."* The author buttons read **Edit Draft** and **Delete Draft**, and Back reads **← Back to Drafts**.
 
 ---
 

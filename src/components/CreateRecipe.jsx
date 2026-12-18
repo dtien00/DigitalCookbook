@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { toast } from 'react-hot-toast'
 import { supabase } from '../lib/supabaseClient'
 import { parseQuantity, quantityToDisplay, appendFraction, FRACTION_GLYPHS } from '../lib/parseQuantity'
@@ -25,6 +26,7 @@ import {
     describeSnapshotAge,
     describePendingPhotos,
 } from '../lib/recipeFormSnapshot'
+import { isDraftRecipe, describeBatchResult, describeDraftsInProgress } from '../lib/recipeDrafts'
 
 // Column-order presets for an ingredient row. Purely a display concern — the
 // data keys never move, so the layout choice doesn't touch what gets saved.
@@ -89,10 +91,23 @@ function removeBackup(key) {
 
 const stepPhotoUrl = (path) => supabase.storage.from('recipe-steps').getPublicUrl(path).data.publicUrl
 
+// onComplete({ toDrafts, refreshGrid }) — called once the editor is done. A
+// saved draft goes to the Profile's Drafts tab; the home grid only reloads
+// when something it shows may have changed (App's handleCreateComplete).
 export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     const isEditMode = !!recipeToEdit
+    // Stage 23b — editing a draft (published_at IS NULL, migration 029). Save
+    // draft is offered on a new recipe and on a draft; a published recipe
+    // can't go back to being one.
+    const isDraft = isDraftRecipe(recipeToEdit)
+    const offersDraft = !isEditMode || isDraft
 
     const [loading, setLoading] = useState(false)
+    // Which save is in flight, for the button labels: 'draft' | 'publish'.
+    const [savingAs, setSavingAs] = useState(null)
+    // How many drafts this author already has; the new-recipe page points to
+    // them. Create mode only.
+    const [draftCount, setDraftCount] = useState(0)
     const [title, setTitle] = useState(recipeToEdit?.title || '')
     const [description, setDescription] = useState(recipeToEdit?.description || '')
     const [servings, setServings] = useState(recipeToEdit?.servings || 1)
@@ -150,6 +165,8 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     const [importQueue, setImportQueue] = useState([])
     const [batchTotal, setBatchTotal] = useState(0)
     const [batchSaved, setBatchSaved] = useState(0)
+    // Batch items kept as drafts (Draft & next), counted apart from batchSaved.
+    const [batchDrafted, setBatchDrafted] = useState(0)
     const [currentBatchName, setCurrentBatchName] = useState(null)
     // Stage 22 v1.3 — structured import warnings carried into an "Import notes"
     // banner; the no-* ones live-hide once their field fills (hybrid staleness).
@@ -200,6 +217,22 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
         // derive from `recipeToEdit`, so keying on it alone is intentional.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [recipeToEdit])
+
+    // Stage 23b — on /new, count the author's drafts so the page can point to
+    // them before they start a second copy of something half-written.
+    useEffect(() => {
+        if (isEditMode || !userId) return
+        let cancelled = false
+        supabase
+            .from('recipes')
+            .select('id', { count: 'exact', head: true })
+            .eq('author_id', userId)
+            .is('published_at', null)
+            .then(({ count, error }) => {
+                if (!cancelled && !error) setDraftCount(count || 0)
+            })
+        return () => { cancelled = true }
+    }, [isEditMode, userId])
 
     // After a render that requested it (e.g. Enter added a row), move focus to
     // the target field. Runs every render but only acts when a target is set.
@@ -731,16 +764,21 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     // Cancel on a changed form asks first — one stray tap would otherwise lose
     // the form *and* its backup. An offer the author never answered survives.
     const handleCancel = () => {
-        if (hasUnsavedChanges() && !window.confirm(isEditMode
-            ? 'Discard your unsaved changes to this recipe?'
-            : 'Discard this recipe? What you\'ve entered so far will be lost.')) return
+        if (hasUnsavedChanges() && !window.confirm(
+            isDraft ? 'Discard your unsaved changes to this draft? (Save draft keeps them.)'
+            : isEditMode ? 'Discard your unsaved changes to this recipe?'
+            : 'Discard this recipe? What you\'ve entered so far will be lost. (Save draft keeps it for later.)')) return
         leavingRef.current = true
         cancelPendingBackup()
         if (backupKey) {
             if (restoreOfferRef.current) writeBackup(backupKey, restoreOfferRef.current)
             else removeBackup(backupKey)
         }
-        onComplete()
+        // A draft goes back to the Drafts tab it was most likely opened from;
+        // the grid never shows it, so it needn't reload. Anything else goes
+        // home to a reloaded grid as before, since a batch may have saved
+        // recipes before this Cancel.
+        onComplete({ toDrafts: isDraft, refreshGrid: !isDraft })
     }
 
     // Stage 22 — anything already typed anywhere in the form. Gates the
@@ -799,7 +837,7 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
         if (formIsDirty() && !window.confirm('Replace the current form contents with the imported recipe?')) return
         applyRecipe(recipe, warnings)
         setShowImport(false)
-        toast.success('Recipe imported — draft set to private until you publish it.')
+        toast.success('Recipe imported and set to private. Switch it to Public when you\'re ready.')
     }
 
     // Multi-file batch (INPUT.md §2.2): load the first recipe now, queue the
@@ -813,7 +851,7 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
         setCurrentBatchName(items[0].fileName || null)
         setShowImport(false)
         if (items.length === 1) {
-            toast.success('Recipe imported — draft set to private until you publish it.')
+            toast.success('Recipe imported and set to private. Switch it to Public when you\'re ready.')
             return
         }
         setImportQueue(items.slice(1))
@@ -836,6 +874,7 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
         setBatchTotal(0)
         setImportQueue([])
         setBatchSaved(0)
+        setBatchDrafted(0)
         setCurrentBatchName(null)
     }
 
@@ -843,14 +882,15 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     const skipBatchItem = () => {
         if (!advanceBatch()) {
             const saved = batchSaved
+            const drafted = batchDrafted
             clearBatch()
             // Skipping the last item ends the edit: the skipped recipe was
             // deliberately not saved, so it isn't kept either.
             leavingRef.current = true
             cancelPendingBackup()
             if (backupKey) removeBackup(backupKey)
-            toast.success(`Batch import done — ${saved} recipe${saved === 1 ? '' : 's'} saved.`)
-            onComplete()
+            toast.success(`Batch import done — ${describeBatchResult(saved, drafted)}.`)
+            onComplete({ toDrafts: drafted > 0, refreshGrid: saved > 0 })
         }
     }
 
@@ -860,13 +900,25 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
         toast('Exited batch import — the current recipe is still here to save or clear.')
     }
 
-    const handleSubmit = async (e) => {
+    // Save Recipe: the form's submit, so the browser checks the required
+    // fields first. On a draft it also publishes it.
+    const handleSubmit = (e) => {
         e.preventDefault()
+        saveRecipe({ asDraft: false })
+    }
+
+    // Stage 23b — Save draft (Draft & next in a batch). A plain button rather
+    // than a submit, so the form's validation is skipped: a draft can be saved
+    // before it has a title.
+    const handleSaveDraft = () => saveRecipe({ asDraft: true })
+
+    const saveRecipe = async ({ asDraft }) => {
         // Save what's in the fields now. Words still being recognized would
         // arrive after the steps below were read, so drop them rather than
         // let them land in a form that has already been saved.
         dictation.abort()
         setLoading(true)
+        setSavingAs(asDraft ? 'draft' : 'publish')
 
         try {
             let imageUrl = imagePreview
@@ -910,7 +962,10 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
                         image_url: imageUrl,
                         tags: parsedTags,
                         allergens,
-                        dietary
+                        dietary,
+                        // NULL keeps it a draft. Leaving the column out lets
+                        // the database stamp it as published now (029).
+                        ...(asDraft ? { published_at: null } : {}),
                     }])
                     .select()
                     .single()
@@ -1016,7 +1071,23 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
                 }
             }
 
-            toast.success(isEditMode ? 'Recipe updated successfully!' : 'Recipe created successfully!')
+            // Stage 23b — publishing a draft comes last, once everything above
+            // has saved: a save that fails halfway leaves a draft rather than a
+            // half-saved published recipe, and followers (notified by the
+            // database, migration 029) only hear about it once it's complete.
+            // The server stamps the time; the value sent only has to be set.
+            const publishing = isDraft && !asDraft
+            if (publishing) {
+                const { error: publishError } = await supabase
+                    .from('recipes')
+                    .update({ published_at: new Date().toISOString() })
+                    .eq('id', recipeId)
+                if (publishError) throw publishError
+            }
+
+            toast.success(asDraft ? 'Draft saved. It\'s under Drafts on your profile.'
+                : publishing ? 'Recipe published!'
+                : isEditMode ? 'Recipe updated successfully!' : 'Recipe created successfully!')
 
             // Saved: the backup has done its job (a batch's next item starts
             // its own once it differs from the pristine form). A failed save
@@ -1031,22 +1102,27 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
             // the queue is drained. A failed save throws above, so it never
             // reaches here — the current item stays loaded for a retry.
             if (batchTotal > 0) {
-                const saved = batchSaved + 1
+                const saved = batchSaved + (asDraft ? 0 : 1)
+                const drafted = batchDrafted + (asDraft ? 1 : 0)
                 setBatchSaved(saved)
+                setBatchDrafted(drafted)
                 if (!advanceBatch()) {
                     clearBatch()
-                    toast.success(`Batch import complete — ${saved} recipe${saved === 1 ? '' : 's'} saved.`)
+                    toast.success(`Batch import complete — ${describeBatchResult(saved, drafted)}.`)
                     leavingRef.current = true
-                    onComplete()
+                    onComplete({ toDrafts: drafted > 0, refreshGrid: saved > 0 })
                 }
             } else {
                 leavingRef.current = true
-                onComplete()
+                // A draft lands on the Drafts tab and changes nothing on the
+                // grid; a saved or published recipe goes home to a fresh grid.
+                onComplete(asDraft ? { toDrafts: true, refreshGrid: false } : {})
             }
         } catch (error) {
             toast.error(error.message)
         } finally {
             setLoading(false)
+            setSavingAs(null)
         }
     }
 
@@ -1151,8 +1227,24 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
                         </ul>
                     </div>
                 )}
+                {/* Stage 23b — point to drafts already in progress before the
+                    author starts another copy of one. Not during a batch,
+                    which has its own banner. */}
+                {!isEditMode && draftCount > 0 && batchTotal === 0 && (
+                    <p className="mb-4 text-sm text-gray-600">
+                        {describeDraftsInProgress(draftCount)}{' '}
+                        <Link to="/profile?tab=drafts" className="font-medium text-indigo-700 hover:text-indigo-900 underline underline-offset-2">
+                            See your drafts
+                        </Link>
+                    </p>
+                )}
                 <div className="flex items-center justify-between gap-3">
-                    <h2>{isEditMode ? 'Edit Recipe' : 'Create New Recipe'}</h2>
+                    <div className="flex items-center gap-2 min-w-0">
+                        <h2>{isDraft ? 'Edit Draft' : isEditMode ? 'Edit Recipe' : 'Create New Recipe'}</h2>
+                        {isDraft && (
+                            <span className="draft-chip" title="Only you can see a draft. Save Recipe publishes it.">Draft</span>
+                        )}
+                    </div>
                     <div className="flex items-center gap-2">
                         {/* Visibility toggle — shown in both create and edit mode (an
                             author must always be able to flip a recipe public/private).
@@ -1603,11 +1695,27 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
                         </div>
                     </section>
 
-                    <div className="form-actions">
+                    <div className={offersDraft ? 'form-actions has-draft-action' : 'form-actions'}>
                         <button type="button" onClick={handleCancel} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium rounded-md transition-colors">Cancel</button>
+                        {/* Stage 23b — keep it as a draft: only its author can see
+                            it, and it's finished later from the Drafts tab.
+                            Needs something to keep: off on an untouched form. */}
+                        {offersDraft && (
+                            <button
+                                type="button"
+                                onClick={handleSaveDraft}
+                                disabled={loading || !(isEditMode ? hasUnsavedChanges() : formIsDirty())}
+                                title="Only you can see a draft. Finish it later from your profile."
+                                className="px-4 py-2 bg-white border border-dashed border-gray-400 hover:bg-gray-50 text-gray-700 font-medium rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                                {savingAs === 'draft'
+                                    ? 'Saving…'
+                                    : (batchTotal > 0 && importQueue.length > 0 ? 'Draft & next' : 'Save draft')}
+                            </button>
+                        )}
                         <button type="submit" disabled={loading} className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
-                            {loading
-                                ? (isEditMode ? 'Updating...' : 'Creating...')
+                            {savingAs === 'publish' || (loading && !savingAs)
+                                ? (isDraft ? 'Publishing...' : isEditMode ? 'Updating...' : 'Creating...')
                                 : (batchTotal > 0 && importQueue.length > 0 ? 'Save & next' : 'Save Recipe')}
                         </button>
                     </div>

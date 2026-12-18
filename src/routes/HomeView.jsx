@@ -33,7 +33,7 @@ const SORT_METRICS = [
         key: 'date',
         label: 'Date',
         Icon: ClockIcon,
-        column: 'created_at',
+        column: 'published_at',
         labels: { desc: 'Newest first', asc: 'Oldest first' },
     },
     {

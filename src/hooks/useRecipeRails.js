@@ -37,8 +37,11 @@ export default function useRecipeRails(recipe) {
                     .select('id, title, description, image_url, tags, is_public')
                     .eq('author_id', authorId)
                     .eq('is_public', true)
+                    // The author sees their own drafts through RLS; a rail
+                    // must never surface one (Stage 23b).
+                    .not('published_at', 'is', null)
                     .neq('id', recipeId)
-                    .order('created_at', { ascending: false })
+                    .order('published_at', { ascending: false })
                     .limit(6)
                 : Promise.resolve({ data: [], error: null })
 
@@ -55,6 +58,7 @@ export default function useRecipeRails(recipe) {
                     .from('recipes')
                     .select('id, title, description, image_url, tags, is_public')
                     .eq('is_public', true)
+                    .not('published_at', 'is', null)
                     .neq('id', recipeId)
                     .overlaps('tags', tags)
                     .limit(20)

@@ -1096,6 +1096,54 @@ Requires an admin account with a verified TOTP factor. "AAL1 session" = sign in 
 
 ---
 
+## Drafts checklist (Stage 23b)
+
+> Verifies recipe drafts: migration 029 plus the editor, Profile and RecipeDetail wiring. **Apply migration 029 first**: the 23b client filters on `published_at`, and preview shares the production database. Use two accounts, **A** (the author) and **B**, where B follows A with new-recipe notifications on. The smoke suite's `drafts` spec covers the single-account flows against the stub; this list is for what the stub can't check (row-level security, notifications, real storage) and for the phone.
+
+**Saving a draft**
+- [ ] **Pristine form** — on `/new`, **Save draft** is disabled until something is typed.
+- [ ] **Title only** — type just a title and tap **Save draft**. The toast reads *"Draft saved. It's under Drafts on your profile."*, you land on the Drafts tab, and the draft is listed as *Started today*. The home grid doesn't show it.
+- [ ] **Nothing required** — clear the title, add one ingredient, and Save draft. It saves (Save draft skips the required fields) and is listed as *Untitled draft*.
+- [ ] **With photos** — a draft with a cover photo and a step photo keeps both when you reopen it.
+- [ ] **Cancel copy** — on a changed `/new`, Cancel asks *"… will be lost. (Save draft keeps it for later.)"*. On a changed draft it asks *"Discard your unsaved changes to this draft? (Save draft keeps them.)"* and, accepted, goes back to the Drafts tab.
+- [ ] **The nudge** — with a draft saved, `/new` shows *"You have 1 draft in progress. See your drafts"*, and the link opens the Drafts tab.
+- [ ] **Not on a published recipe** — editing a published recipe shows no Save draft button.
+
+**Who can see a draft** (the stub has no RLS, so these are manual)
+- [ ] **Another account** — as B, open A's draft by its `/recipe/<id>` link: *Recipe not found*. It isn't on the grid, in search, on A's author page, in B's Following phonebook or in any rail, even if the draft's toggle is Public.
+- [ ] **Signed out** — the same link signed out: *Recipe not found*.
+- [ ] **Admin** — an admin account can't open A's draft either (moderation is about what others can see).
+- [ ] **No notification yet** — B has no notification for the draft.
+
+**Finishing it**
+- [ ] **Continue** — the Drafts tab's Continue opens the editor with the heading **Edit Draft** and the dashed Draft chip. Save draft stays disabled until you change something.
+- [ ] **Keep editing** — change a step and tap Save draft: it stays a draft, with the change saved.
+- [ ] **Publish** — tap **Save Recipe**. The toast reads *"Recipe published!"*, the recipe is **first** on the grid under Newest (even though it was started days ago), and it's in A's My Recipes.
+- [ ] **Notification** — B gets one new-recipe notification for it. Edit and save the recipe again: no second notification.
+- [ ] **Private draft** — publish a draft whose toggle is Private: it's in A's My Recipes, not on B's grid, and B gets no notification.
+- [ ] **No way back** — the published recipe's editor shows no Save draft button.
+
+**Test-cooking a draft**
+- [ ] **The page** — open a draft from the Drafts tab. It shows the Draft chip and *"Only you can see this recipe until you publish it."*; **Edit Draft** / **Delete Draft**; and **← Back to Drafts**, which goes back to the tab.
+- [ ] **Kitchen tools work** — Start cooking, Timer, a step's timer, Book layout, PDF (the PDF shows the Draft chip), Add to meal plan and Add to shopping list all work.
+- [ ] **Social tools are gone** — no like, bookmark, share, Add to cookbook, report, rails or comments.
+- [ ] **History** — the Recipe History drawer doesn't list the draft after you've opened it.
+
+**Deleting**
+- [ ] **From the Drafts tab** — Delete asks *"Delete the draft "…"? This can't be undone."*. Accepted, the row goes and the toast reads *"Draft deleted."*.
+- [ ] **From its page** — Delete Draft asks *"Delete this draft? This can't be undone."* and returns to the Drafts tab.
+- [ ] **Backup goes too** — leave an unsaved edit on a draft (the 23a backup), then delete the draft from the Drafts tab. Its `cookbook.recipeEdit:<userId>:<draftId>` key is gone.
+
+**Batch import**
+- [ ] **Draft & next** — import 3 files. On the first, the dashed button reads **Draft & next**: tap it and the second loads. Save & next the second, then Save Recipe the third. The toast reads *"Batch import complete — 2 recipes saved, 1 draft kept for later."* and you land on the Drafts tab with the first recipe there.
+- [ ] **Skip the last** — in a batch where you drafted one item, Skip the last item: the toast counts the draft and you land on the Drafts tab.
+
+**Phone (≤640px)**
+- [ ] **Editor buttons** — on `/new` the action row is Cancel and Save draft side by side, with Save Recipe full width below; no label breaks onto two lines.
+- [ ] **Drafts tab** — each row's Continue and Delete are full-height tap targets, and a long title wraps instead of overflowing.
+
+---
+
 ## Automated tests (Vitest)
 
 Logic in `src/lib/` is unit-tested with Vitest — no browser, no Supabase, no mocks (the one impure module, `authRedirect`, gets stubbed globals instead). Run the suite with:
@@ -1104,7 +1152,7 @@ Logic in `src/lib/` is unit-tested with Vitest — no browser, no Supabase, no m
 npm test
 ```
 
-**367 specs across 19 files**, all colocated as `src/lib/<name>.test.js` (the dragSortCore/shoppingListCore convention). Covered: `dragSortCore`, `shoppingListCore`, `ingredientSections`, `dialGeometry`, `recipeImport`, `dietaryTags`, and — added in the Stage 20 §3.1 sweep — `scaleQuantity`, `parseQuantity`, `parseDuration`, `week`, `measurementUnits`. The mobile-IME fix added `imeComposition` plus `repairReversedUnit` specs in `measurementUnits.test.js`; the mobile ingredient rework added `appendFraction` specs to `parseQuantity.test.js` and unit-group / `COMMON_UNITS` / `isCanonicalUnit` specs to `measurementUnits.test.js`; the step-timer work added `previewDuration` specs to `parseDuration.test.js` and `dialCanRepresent` specs to `dialGeometry.test.js`; the first-load tap fix added `pendingToggles` (the overlay that keeps a bookmark, like or follow tapped during the first load); the App.jsx split (Stage 20 §2.1) moved the home grid's search and fridge-basket matching into `recipeSearch` and pinned them; Stage 23a added `recipeFormSnapshot` (30 specs for the crash backup's serialize / validate / restore path); step dictation added `dictation` (37 specs for the availability, error-code and empty-session rules); the stubbed-globals exercise added `authRedirect` (9 specs), the suite's first impure module: it stubs `import.meta.env` and `window.location` with `vi.stubEnv` / `vi.stubGlobal` and undoes both in `afterEach` (see [teachings/testing-with-stubbed-globals.md](./teachings/testing-with-stubbed-globals.md)). CI runs `npm test` and fails the build on red. The approach, and how to add specs for a new pure function, is written up in [teachings/testing-pure-functions.md](./teachings/testing-pure-functions.md).
+**385 specs across 20 files**, all colocated as `src/lib/<name>.test.js` (the dragSortCore/shoppingListCore convention). Covered: `dragSortCore`, `shoppingListCore`, `ingredientSections`, `dialGeometry`, `recipeImport`, `dietaryTags`, and — added in the Stage 20 §3.1 sweep — `scaleQuantity`, `parseQuantity`, `parseDuration`, `week`, `measurementUnits`. The mobile-IME fix added `imeComposition` plus `repairReversedUnit` specs in `measurementUnits.test.js`; the mobile ingredient rework added `appendFraction` specs to `parseQuantity.test.js` and unit-group / `COMMON_UNITS` / `isCanonicalUnit` specs to `measurementUnits.test.js`; the step-timer work added `previewDuration` specs to `parseDuration.test.js` and `dialCanRepresent` specs to `dialGeometry.test.js`; the first-load tap fix added `pendingToggles` (the overlay that keeps a bookmark, like or follow tapped during the first load); the App.jsx split (Stage 20 §2.1) moved the home grid's search and fridge-basket matching into `recipeSearch` and pinned them; Stage 23a added `recipeFormSnapshot` (30 specs for the crash backup's serialize / validate / restore path); step dictation added `dictation` (37 specs for the availability, error-code and empty-session rules); the stubbed-globals exercise added `authRedirect` (9 specs), the suite's first impure module: it stubs `import.meta.env` and `window.location` with `vi.stubEnv` / `vi.stubGlobal` and undoes both in `afterEach` (see [teachings/testing-with-stubbed-globals.md](./teachings/testing-with-stubbed-globals.md)); Stage 23b added `recipeDrafts` (18 specs for the draft test, the untitled-draft fallback, the *Started …* line across calendar days and time zones, and the batch summary). CI runs `npm test` and fails the build on red. The approach, and how to add specs for a new pure function, is written up in [teachings/testing-pure-functions.md](./teachings/testing-pure-functions.md).
 
 These are *unit* tests of pure functions only. The core journeys get a browser-level pass from the smoke suite below; everything else about component and hook behavior is still exercised by the manual checklists above.
 
@@ -1121,7 +1169,7 @@ npm run test:e2e
 
 **Hermetic by design.** [playwright.config.js](../playwright.config.js) builds the app into `dist-e2e/` with `VITE_SUPABASE_URL=https://stub.supabase.co`, serves it with `vite preview` on port 4180, and every test installs [e2e/support/supabaseStub.js](../e2e/support/supabaseStub.js) before the page loads. The stub answers PostgREST, Auth and Storage from in-memory tables seeded by [e2e/support/fixtures.js](../e2e/support/fixtures.js) (three accounts, one of them an admin with an authenticator app set up, and three recipes; a fresh copy per test), and aborts any other off-origin request. So there are no secrets in CI, no network, and nothing can touch the shared Supabase project, which matters because there is only one database (see "Environments" above). The suite never reuses a running server: a `npm run preview` left open serves a build pointed at the real project.
 
-**What it covers** (30 specs, run on both projects: 60 runs in about a minute, build included):
+**What it covers** (35 specs, run on both projects: 70 runs in about a minute, build included):
 
 | Spec | Journey |
 |---|---|
@@ -1135,6 +1183,7 @@ npm run test:e2e
 | `shopping` | Add a recipe's ingredients to the shopping list, remove the recipe, then Undo |
 | `bookmarks` | Bookmark a recipe from its page, and it's on My Bookmarks |
 | `toggles` | A bookmark, a like and a follow, each tapped while the stub holds the first load of your own bookmarks, likes or follows open, stay tapped once that load answers |
+| `drafts` | Save draft is off on an empty form, keeps a title-only recipe off the grid and lands on the Drafts tab; `/new` points to drafts in progress; a draft's page keeps cooking mode, the timers, PDF and the meal plan but has no like, bookmark, share, cookbook, comments or rails, and Back returns to the tab; Continue opens **Edit Draft** and Save Recipe publishes it to the top of the grid; Delete removes it from the tab |
 
 **It has caught real bugs**, each fixed with the spec that pins it (all under ROADMAP, "Ad-hoc polish"):
 
@@ -1144,9 +1193,9 @@ npm run test:e2e
 - Every navigation and every return to the tab reloaded the home grid: skeletons, then page one again, so you lost your place. A signed-in visit loaded page one four times, and a tab switch wiped an unsaved profile edit (`session`).
 - Saving or deleting a recipe brought the grid back newest-first while the sort menu still showed your choice (`sort`). The reloads in the previous item hid this one: they happened to run in the right sort.
 
-**What the stub doesn't do.** RLS (it returns whatever the filters select, so RLS stays a SQL check), `or=` filters (search), realtime, RPCs (they return `null`), MFA enrollment (it can challenge and verify a factor already on a fixture account, with `TOTP_CODE`), and real Storage (every object is a 1×1 PNG). A spec that needs one of these should extend the stub, never reach the network.
+**What the stub doesn't do.** RLS (it returns whatever the filters select, so RLS stays a SQL check, and who can see a draft is in the Drafts checklist above), `or=` filters (search), realtime, RPCs (they return `null`), MFA enrollment (it can challenge and verify a factor already on a fixture account, with `TOTP_CODE`), and real Storage (every object is a 1×1 PNG). A spec that needs one of these should extend the stub, never reach the network. One database rule it does copy: `recipes.published_at` is stamped as migration 029 stamps it (now on insert unless the row is sent as a draft, now when a draft is published, never changed once set).
 
-**Adding a spec.** Import `test` and `expect` from [e2e/support/test.js](../e2e/support/test.js), not from `@playwright/test`, so the stub is always installed. `test.use({ signedInAs: USERS.ada })` starts a test signed in (the session is put in localStorage before the app boots, and again on every load, so don't reload a test that signs out); the `stub` fixture exposes `stub.tables` for asserting writes, `stub.requests` for debugging, `stub.gridPageOffsets()` for the home grid's page loads, and `stub.delay(table, ms)` to hold a table's GET answers. A held answer is computed when the request arrives, so like a real read it misses writes made while it's held. `fillerRecipes(n)` from fixtures.js adds recipes for specs that page through the grid, and `session.spec.js` shows how to fake a tab switch. Prefer role and label locators, and seed what a spec needs in fixtures.js.
+**Adding a spec.** Import `test` and `expect` from [e2e/support/test.js](../e2e/support/test.js), not from `@playwright/test`, so the stub is always installed. `test.use({ signedInAs: USERS.ada })` starts a test signed in (the session is put in localStorage before the app boots, and again on every load, so don't reload a test that signs out); the `stub` fixture exposes `stub.tables` for asserting writes, `stub.requests` for debugging, `stub.gridPageOffsets()` for the home grid's page loads, and `stub.delay(table, ms)` to hold a table's GET answers. A held answer is computed when the request arrives, so like a real read it misses writes made while it's held. `fillerRecipes(n)` from fixtures.js adds recipes for specs that page through the grid, `draftTables()` adds one of Ada's drafts with an ingredient and a timed step, and `session.spec.js` shows how to fake a tab switch. Prefer role and label locators, and seed what a spec needs in fixtures.js.
 
 **In CI**, the `e2e` job in [ci.yml](../.github/workflows/ci.yml) runs it on every pull request and push to `main`. When it fails, the job uploads the HTML report, with a trace for each failed test, as the `playwright-report` artifact: unzip it and run `npx playwright show-report <folder>`.
 
@@ -1156,7 +1205,7 @@ npm run test:e2e
 
 Areas to flesh out as the app matures:
 
-- **Wider E2E coverage** — the smoke suite above covers sign-in, the protected pages, create and delete, the grid's paging and sort, the shopping list, bookmark, like and follow taps, timers, adding a recipe to a new cookbook, and unlocking the admin tools. Still manual: signup and password reset, MFA enrollment, editing a recipe's contents, comments, the cookbook pages, the meal plan, cooking mode, import, and the admin actions themselves. Add specs as those areas change, extending the stub as needed.
+- **Wider E2E coverage** — the smoke suite above covers sign-in, the protected pages, create and delete, the grid's paging and sort, the shopping list, bookmark, like and follow taps, timers, adding a recipe to a new cookbook, unlocking the admin tools, and saving, finishing and deleting a draft. Still manual: signup and password reset, MFA enrollment, editing a recipe's contents, comments, the cookbook pages, the meal plan, cooking mode, import, and the admin actions themselves. Add specs as those areas change, extending the stub as needed.
 - **RLS verification** — a small script that hits the Supabase REST API as an anonymous client and confirms private recipes are not leaked.
 - **Storage privacy** — once the `recipe-images` bucket privacy gap from [DATABASE_DECISIONS.md](./DATABASE_DECISIONS.md) is addressed, add a check that confirms private recipes' covers aren't fetchable without auth.
 - **Mobile snapshot tests** — once enough UI is settled, screenshot the grid at common breakpoints to catch unintended layout regressions.

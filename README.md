@@ -21,6 +21,7 @@ Actively developed. Twenty roadmap stages have shipped since the original scaffo
 
 ### Recipes
 - Full CRUD with cover image, tags, servings, public/private toggle, per-ingredient notes, per-step photos, and per-step timer durations
+- **Drafts** — save a half-written recipe as a draft that only you can see, test-cook it from its own page, and publish it when it's finished; it lands at the top of the grid as new and, if it's public, your followers hear about it then
 - Ingredient entry ergonomics: fraction parsing (`1 1/2`, `½`), unit autocomplete, keyboard-first row management; author-side drag-reorder of ingredients and steps
 - Servings multiplier that rescales quantities (with proper fractions), ingredient/step checklists, private-recipe badges
 - Visual "closed mini-book" card treatment and a book-spread reading layout, with five switchable backdrop themes
