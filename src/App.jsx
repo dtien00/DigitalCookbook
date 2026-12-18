@@ -261,7 +261,7 @@ function App() {
     const {
         recipes, loading, totalCount, hasMore, loadingMore,
         sortConfig, setSortConfig,
-        sentinelRef,
+        loadMore,
         fetchRecipes,
     } = useRecipeFeed({ session, seedCounts })
 
@@ -349,7 +349,7 @@ function App() {
         doubled, setDoubled, scrolled,
         tagsExpanded, setTagsExpanded,
         menuOpen, setMenuOpen, menuRef,
-        sentinelRef,
+        onLoadMore: loadMore,
         isFavorited, likeCount, userLiked,
         basket,
         basketTriggerRef,

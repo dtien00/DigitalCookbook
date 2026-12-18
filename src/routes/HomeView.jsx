@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import RecipeCard from '../components/RecipeCard'
 import { SkeletonCard } from '../components/Skeleton'
@@ -60,7 +60,7 @@ export default function HomeView({
     doubled, setDoubled, scrolled,
     tagsExpanded, setTagsExpanded,
     menuOpen, setMenuOpen, menuRef,
-    sentinelRef,
+    onLoadMore,
     isFavorited, likeCount, userLiked,
     basket, basketTriggerRef, onOpenBasket,
     excludedAllergens, requiredDietary, dietaryFilterActive,
@@ -74,6 +74,31 @@ export default function HomeView({
     isAdmin,
 }) {
     const navigate = useNavigate()
+
+    // Infinity scroll: an IntersectionObserver watches a sentinel placed
+    // below the grid. When the sentinel comes within 200px of the viewport,
+    // ask the feed for the next page; onLoadMore no-ops while a fetch is in
+    // flight or once the last page is in.
+    //
+    // A callback ref, so the observer follows the sentinel element itself.
+    // The sentinel comes and goes (this view remounts on every return from a
+    // recipe, and the sentinel hides while a search or filter is active), and
+    // an effect keyed on feed state kept watching an element that was gone:
+    // scrolling stopped loading after the first round trip, or after clearing
+    // a search. onLoadMore changes identity whenever the feed's loading state
+    // does, which re-creates the observer, and a new observer reports at once
+    // if the sentinel is still in view, so a short page keeps filling.
+    const observerRef = useRef(null)
+    const sentinelRef = useCallback((el) => {
+        observerRef.current?.disconnect()
+        observerRef.current = null
+        if (!el) return
+        const obs = new IntersectionObserver((entries) => {
+            if (entries[0].isIntersecting) onLoadMore()
+        }, { rootMargin: '200px' })
+        obs.observe(el)
+        observerRef.current = obs
+    }, [onLoadMore])
 
     // Swipe-left-to-resume-last-recipe (Stage 9). Mirrors the swipe-right
     // gesture on RecipeDetail (same 80px / <40px thresholds, same

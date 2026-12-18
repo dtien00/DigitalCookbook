@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { supabase } from '../lib/supabaseClient'
 
 // Number of recipes to fetch per infinity-scroll page. 20 balances request
@@ -41,47 +41,16 @@ export function useRecipeFeed({ session, seedCounts }) {
     // - hasMore: true while the last fetch returned a full page (PAGE_SIZE
     //   rows). The sentinel near the bottom of the grid stops triggering
     //   once we know we've reached the end.
-    // - loadingMore: gates the IntersectionObserver from double-firing while
-    //   a fetch is already in flight.
+    // - loadingMore: gates HomeView's IntersectionObserver from double-firing
+    //   while a fetch is already in flight.
     const [hasMore, setHasMore] = useState(true)
     const [loadingMore, setLoadingMore] = useState(false)
     const [totalCount, setTotalCount] = useState(0)
-    const sentinelRef = useRef(null)
     const pageRef = useRef(0)
 
-    // Fetch recipes for everyone, including anonymous visitors.
-    // RLS filters: `is_public OR auth.uid() = author_id`, so anon users
-    // see only public recipes; logged-in users see public + their own.
-    // Refetch on session OR sort change so:
-    //   - private recipes appear/disappear with session
-    //   - the order flips correctly when the user switches sort
-    // Both cases reset pagination back to page 0 — appending a page from
-    // the new sort onto cached rows from the old sort would mix two
-    // orderings into one visually indistinguishable list.
-    useEffect(() => {
-        pageRef.current = 0
-        setHasMore(true)
-        fetchRecipes({ page: 0, append: false, config: sortConfig })
-    }, [session, sortConfig])
-
-    // Infinity scroll: an IntersectionObserver watches a sentinel placed
-    // below the grid. When the sentinel scrolls into the viewport (with
-    // 200px of look-ahead) and we know more rows exist, fetch the next
-    // page and append. `loadingMore` guards against the observer firing
-    // again before the in-flight request completes.
-    useEffect(() => {
-        const el = sentinelRef.current
-        if (!el) return
-        const obs = new IntersectionObserver((entries) => {
-            if (entries[0].isIntersecting && hasMore && !loading && !loadingMore) {
-                fetchRecipes({ page: pageRef.current + 1, append: true, config: sortConfig })
-            }
-        }, { rootMargin: '200px' })
-        obs.observe(el)
-        return () => obs.disconnect()
-    }, [hasMore, loading, loadingMore, sortConfig])
-
-    async function fetchRecipes({ page = 0, append = false, config = DEFAULT_SORT_CONFIG } = {}) {
+    // Stable (it touches only state setters, refs, supabase and useLikes'
+    // stable seedCounts), so the effect below and loadMore can depend on it.
+    const fetchRecipes = useCallback(async ({ page = 0, append = false, config = DEFAULT_SORT_CONFIG } = {}) => {
         try {
             if (append) setLoadingMore(true)
             else setLoading(true)
@@ -150,12 +119,37 @@ export function useRecipeFeed({ session, seedCounts }) {
             setLoading(false)
             setLoadingMore(false)
         }
-    }
+    }, [seedCounts])
+
+    // Fetch recipes for everyone, including anonymous visitors.
+    // RLS filters: `is_public OR auth.uid() = author_id`, so anon users
+    // see only public recipes; logged-in users see public + their own.
+    // Refetch on session OR sort change so:
+    //   - private recipes appear/disappear with session
+    //   - the order flips correctly when the user switches sort
+    // Both cases reset pagination back to page 0 — appending a page from
+    // the new sort onto cached rows from the old sort would mix two
+    // orderings into one visually indistinguishable list.
+    useEffect(() => {
+        pageRef.current = 0
+        setHasMore(true)
+        fetchRecipes({ page: 0, append: false, config: sortConfig })
+    }, [session, sortConfig, fetchRecipes])
+
+    // The next page, in the current sort. HomeView calls this when its
+    // sentinel scrolls near the viewport; the observer lives there, next to
+    // the sentinel, because HomeView remounts on every return from a recipe
+    // and an observer created here kept watching the unmounted sentinel —
+    // infinite scroll silently stopped after the first round trip.
+    const loadMore = useCallback(() => {
+        if (!hasMore || loading || loadingMore) return
+        fetchRecipes({ page: pageRef.current + 1, append: true, config: sortConfig })
+    }, [hasMore, loading, loadingMore, sortConfig, fetchRecipes])
 
     return {
         recipes, loading, totalCount, hasMore, loadingMore,
         sortConfig, setSortConfig,
-        sentinelRef,
+        loadMore,
         fetchRecipes,
     }
 }

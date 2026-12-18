@@ -1045,12 +1045,13 @@ npm run test:e2e
 
 **Hermetic by design.** [playwright.config.js](../playwright.config.js) builds the app into `dist-e2e/` with `VITE_SUPABASE_URL=https://stub.supabase.co`, serves it with `vite preview` on port 4180, and every test installs [e2e/support/supabaseStub.js](../e2e/support/supabaseStub.js) before the page loads. The stub answers PostgREST, Auth and Storage from in-memory tables seeded by [e2e/support/fixtures.js](../e2e/support/fixtures.js) (two accounts, three recipes, a fresh copy per test), and aborts any other off-origin request. So there are no secrets in CI, no network, and nothing can touch the shared Supabase project, which matters because there is only one database (see "Environments" above). The suite never reuses a running server: a `npm run preview` left open serves a build pointed at the real project.
 
-**What it covers** (18 specs, run on both projects: 36 runs in under a minute, build included):
+**What it covers** (20 specs, run on both projects: 40 runs in under a minute, build included):
 
 | Spec | Journey |
 |---|---|
 | `browse` | An anonymous visitor sees the grid and opens a recipe; a recipe deep link renders and survives a reload |
 | `auth` | Sign in through the form; a wrong password shows the error and stays signed out; signed-out visitors are sent home from every protected page; signed in, each of the six (`/new`, `/bookmarks`, `/profile`, `/profile/following`, `/plan`, `/recipe/:id/edit`) shows its own heading on a deep link and after a reload, and the edit page loads the right recipe |
+| `feed` | With 60 recipes (three pages), scrolling keeps loading pages after a trip to a recipe and back, and after a search is cleared |
 | `create` | New Recipe, fill title, one ingredient and one step, Save: it's on the grid, and the stub holds the recipe, ingredient and step rows |
 | `shopping` | Add a recipe's ingredients to the shopping list, remove the recipe, then Undo |
 | `bookmarks` | Bookmark a recipe from its page, and it's on My Bookmarks |
