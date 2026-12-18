@@ -1079,6 +1079,23 @@ Parser warnings used to be a flat amber list in the modal preview that **vanishe
 
 ---
 
+## Crash-backup restore banner (Stage 23a)
+
+A refresh, a back-swipe, a phone discarding the tab behind the camera picker, or the error boundary's **Reload the page** button used to wipe a half-written recipe. Now CreateRecipe keeps a copy on the device, and when it reopens with one waiting, a **restore banner** sits at the very top of the card, above the batch and import-notes banners:
+
+> **Unsaved changes from 12 minutes ago on this device** · **Restore** · **Discard**
+> *Re-attach the cover photo and the photo for step 2 — photos aren't kept in the backup.*
+
+- **Sky** (`bg-sky-50 border-sky-200 text-sky-900/800`) rather than the batch banner's indigo (*mode*) or the import banner's amber (*notes*). This one is *recovery*, and it needs its own color in the same legacy family, so it can ride the deferred CreateRecipe retint like the others. **Restore** is the filled button (`bg-sky-700`) because it's the outcome the banner exists for. **Discard** is the white outline.
+- **The age is coarse on purpose** (`describeSnapshotAge`: "less than a minute ago" / "12 minutes ago" / "3 hours ago" / "2 days ago"). The author needs "is this the thing I was just doing?", not a timestamp. It's computed when the banner renders and doesn't tick.
+- **The photo line appears only when it applies.** Unsaved photo picks can't be serialized, so the backup records *which* photos were pending and the banner says what to re-attach. After Restore, the same line comes back as an 8-second toast next to the photo fields.
+- **It never auto-restores.** The form opens as it would anyway (blank on `/new`, the stored recipe in edit mode), and nothing changes until the author taps Restore. Edit mode waits for the recipe's ingredients and steps to finish loading before the banner appears, so Restore always applies on top of a fully loaded form.
+- **Phone tap targets:** both buttons are `min-h-11` (44px) below `sm`, back to their compact desktop height above it. The row wraps (`flex-wrap`), so on a 375px screen the buttons sit under the message instead of squeezing it.
+
+The banner has no close ✕. Its two buttons *are* the choice, and leaving it unanswered is safe: the offer survives a Cancel and is shown again next time. Typing with the banner open backs up the new work, and Restore over typed work asks first.
+
+---
+
 ## First-run onboarding tour (Stage M item 2)
 
 A lightweight 6-step welcome overlay shown once to brand-new signed-in users on the home grid ([OnboardingTour.jsx](../src/components/OnboardingTour.jsx)). Deliberately **not** a spotlight/coachmark tour anchored to specific cards — the masonry grid reflows by viewport and library size, so a positioned highlight would be fragile and break at phone width. Instead it's a centered modal that names each affordance in copy with a matching glyph; the grid stays visible behind the scrim so the references land. Steps follow the app's "plan → shop → cook" loop: tap a recipe → save it → plan the week → track the fridge → build a shopping list → add your own.
