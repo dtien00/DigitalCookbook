@@ -18,14 +18,35 @@ export const USERS = {
         username: 'ben',
         full_name: 'Ben Baker',
     },
+    // An admin with an authenticator app set up. Signed in, her session is at
+    // aal1, so the moderation tools ask for TOTP_CODE before they unlock.
+    cleo: {
+        id: '00000000-0000-4000-8000-00000000c0c0',
+        email: 'cleo@example.test',
+        password: 'smoke-test-password',
+        username: 'cleo',
+        full_name: 'Cleo Moderator',
+        is_admin: true,
+        factors: [{
+            id: '00000000-0000-4000-8000-0000000fac70',
+            factor_type: 'totp',
+            friendly_name: 'Authenticator app',
+            status: 'verified',
+            created_at: '2026-01-01T00:00:00Z',
+            updated_at: '2026-01-01T00:00:00Z',
+        }],
+    },
 }
+
+// The one code the stub's authenticator check accepts.
+export const TOTP_CODE = '123456'
 
 const profile = (u) => ({
     id: u.id,
     username: u.username,
     full_name: u.full_name,
     avatar_url: null,
-    is_admin: false,
+    is_admin: !!u.is_admin,
     // Set, so the first-run tour stays out of the way of every spec.
     onboarding_dismissed_at: '2026-01-01T00:00:00Z',
     notify_on_new_recipe: true,
@@ -88,7 +109,7 @@ export function seedTables() {
     const b = RECIPES.bread.id
     const c = RECIPES.salad.id
     return structuredClone({
-        profiles: [profile(USERS.ada), profile(USERS.ben)],
+        profiles: [profile(USERS.ada), profile(USERS.ben), profile(USERS.cleo)],
         recipes: [RECIPES.soup, RECIPES.bread, RECIPES.salad],
         ingredients: [
             ingredient(s, 0, 'Leeks', 2, ''),

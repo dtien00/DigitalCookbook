@@ -1043,13 +1043,14 @@ npx playwright install chromium   # once per machine
 npm run test:e2e
 ```
 
-**Hermetic by design.** [playwright.config.js](../playwright.config.js) builds the app into `dist-e2e/` with `VITE_SUPABASE_URL=https://stub.supabase.co`, serves it with `vite preview` on port 4180, and every test installs [e2e/support/supabaseStub.js](../e2e/support/supabaseStub.js) before the page loads. The stub answers PostgREST, Auth and Storage from in-memory tables seeded by [e2e/support/fixtures.js](../e2e/support/fixtures.js) (two accounts, three recipes, a fresh copy per test), and aborts any other off-origin request. So there are no secrets in CI, no network, and nothing can touch the shared Supabase project, which matters because there is only one database (see "Environments" above). The suite never reuses a running server: a `npm run preview` left open serves a build pointed at the real project.
+**Hermetic by design.** [playwright.config.js](../playwright.config.js) builds the app into `dist-e2e/` with `VITE_SUPABASE_URL=https://stub.supabase.co`, serves it with `vite preview` on port 4180, and every test installs [e2e/support/supabaseStub.js](../e2e/support/supabaseStub.js) before the page loads. The stub answers PostgREST, Auth and Storage from in-memory tables seeded by [e2e/support/fixtures.js](../e2e/support/fixtures.js) (three accounts, one of them an admin with an authenticator app set up, and three recipes; a fresh copy per test), and aborts any other off-origin request. So there are no secrets in CI, no network, and nothing can touch the shared Supabase project, which matters because there is only one database (see "Environments" above). The suite never reuses a running server: a `npm run preview` left open serves a build pointed at the real project.
 
-**What it covers** (26 specs, run on both projects: 52 runs in about a minute, build included):
+**What it covers** (30 specs, run on both projects: 60 runs in about a minute, build included):
 
 | Spec | Journey |
 |---|---|
 | `browse` | An anonymous visitor sees the grid and opens a recipe; a recipe deep link renders and survives a reload |
+| `recipe-tools` | On a recipe page: "Set a timer" opens the sheet and a preset starts a timer; a step's timer button starts one named after the step; signed in, a new cookbook is created with the recipe in it; an admin with two-factor set up is asked for a code, and the code unlocks the moderation tools |
 | `auth` | Sign in through the form; a wrong password shows the error and stays signed out; signed-out visitors are sent home from every protected page; signed in, each of the six (`/new`, `/bookmarks`, `/profile`, `/profile/following`, `/plan`, `/recipe/:id/edit`) shows its own heading on a deep link and after a reload, and the edit page loads the right recipe |
 | `feed` | With 60 recipes (three pages), scrolling keeps loading pages after a trip to a recipe and back, and after a search is cleared |
 | `session` | Signed in, with 60 recipes: a visit loads the grid's first page once, and the grid keeps the pages it has loaded after a trip to a recipe and back and after a tab switch; an unsaved profile edit survives a tab switch |
@@ -1067,7 +1068,7 @@ npm run test:e2e
 - Every navigation and every return to the tab reloaded the home grid: skeletons, then page one again, so you lost your place. A signed-in visit loaded page one four times, and a tab switch wiped an unsaved profile edit (`session`).
 - Saving or deleting a recipe brought the grid back newest-first while the sort menu still showed your choice (`sort`). The reloads in the previous item hid this one: they happened to run in the right sort.
 
-**What the stub doesn't do.** RLS (it returns whatever the filters select, so RLS stays a SQL check), `or=` filters (search), realtime, RPCs (they return `null`), MFA beyond an empty factor list, and real Storage (every object is a 1×1 PNG). A spec that needs one of these should extend the stub, never reach the network.
+**What the stub doesn't do.** RLS (it returns whatever the filters select, so RLS stays a SQL check), `or=` filters (search), realtime, RPCs (they return `null`), MFA enrollment (it can challenge and verify a factor already on a fixture account, with `TOTP_CODE`), and real Storage (every object is a 1×1 PNG). A spec that needs one of these should extend the stub, never reach the network.
 
 **Adding a spec.** Import `test` and `expect` from [e2e/support/test.js](../e2e/support/test.js), not from `@playwright/test`, so the stub is always installed. `test.use({ signedInAs: USERS.ada })` starts a test signed in (the session is put in localStorage before the app boots, and again on every load, so don't reload a test that signs out); the `stub` fixture exposes `stub.tables` for asserting writes, `stub.requests` for debugging, `stub.gridPageOffsets()` for the home grid's page loads, and `stub.delay(table, ms)` to hold a table's GET answers. A held answer is computed when the request arrives, so like a real read it misses writes made while it's held. `fillerRecipes(n)` from fixtures.js adds recipes for specs that page through the grid, and `session.spec.js` shows how to fake a tab switch. Prefer role and label locators, and seed what a spec needs in fixtures.js.
 
@@ -1079,7 +1080,7 @@ npm run test:e2e
 
 Areas to flesh out as the app matures:
 
-- **Wider E2E coverage** — the smoke suite above covers sign-in, the protected pages, create and delete, the grid's paging and sort, the shopping list, and bookmark, like and follow taps. Still manual: signup and password reset, editing a recipe's contents, comments, cookbooks, the meal plan, cooking mode, import, and admin moderation. Add specs as those areas change, extending the stub as needed.
+- **Wider E2E coverage** — the smoke suite above covers sign-in, the protected pages, create and delete, the grid's paging and sort, the shopping list, bookmark, like and follow taps, timers, adding a recipe to a new cookbook, and unlocking the admin tools. Still manual: signup and password reset, MFA enrollment, editing a recipe's contents, comments, the cookbook pages, the meal plan, cooking mode, import, and the admin actions themselves. Add specs as those areas change, extending the stub as needed.
 - **RLS verification** — a small script that hits the Supabase REST API as an anonymous client and confirms private recipes are not leaked.
 - **Storage privacy** — once the `recipe-images` bucket privacy gap from [DATABASE_DECISIONS.md](./DATABASE_DECISIONS.md) is addressed, add a check that confirms private recipes' covers aren't fetchable without auth.
 - **Mobile snapshot tests** — once enough UI is settled, screenshot the grid at common breakpoints to catch unintended layout regressions.
