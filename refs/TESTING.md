@@ -1028,9 +1028,41 @@ Pure logic in `src/lib/` is unit-tested with Vitest — no browser, no Supabase,
 npm test
 ```
 
-**257 specs across 14 files**, all colocated as `src/lib/<name>.test.js` (the dragSortCore/shoppingListCore convention). Covered: `dragSortCore`, `shoppingListCore`, `ingredientSections`, `dialGeometry`, `recipeImport`, `dietaryTags`, and — added in the Stage 20 §3.1 sweep — `scaleQuantity`, `parseQuantity`, `parseDuration`, `week`, `measurementUnits`. The mobile-IME fix added `imeComposition` plus `repairReversedUnit` specs in `measurementUnits.test.js`; the mobile ingredient rework added `appendFraction` specs to `parseQuantity.test.js` and unit-group / `COMMON_UNITS` / `isCanonicalUnit` specs to `measurementUnits.test.js`; the step-timer work added `previewDuration` specs to `parseDuration.test.js` and `dialCanRepresent` specs to `dialGeometry.test.js`. CI runs `npm test` and fails the build on red. The approach, and how to add specs for a new pure function, is written up in [teachings/testing-pure-functions.md](./teachings/testing-pure-functions.md).
+**273 specs across 15 files**, all colocated as `src/lib/<name>.test.js` (the dragSortCore/shoppingListCore convention). Covered: `dragSortCore`, `shoppingListCore`, `ingredientSections`, `dialGeometry`, `recipeImport`, `dietaryTags`, and — added in the Stage 20 §3.1 sweep — `scaleQuantity`, `parseQuantity`, `parseDuration`, `week`, `measurementUnits`. The mobile-IME fix added `imeComposition` plus `repairReversedUnit` specs in `measurementUnits.test.js`; the mobile ingredient rework added `appendFraction` specs to `parseQuantity.test.js` and unit-group / `COMMON_UNITS` / `isCanonicalUnit` specs to `measurementUnits.test.js`; the step-timer work added `previewDuration` specs to `parseDuration.test.js` and `dialCanRepresent` specs to `dialGeometry.test.js`; the first-load tap fix added `pendingToggles` (the overlay that keeps a bookmark, like or follow tapped during the first load). CI runs `npm test` and fails the build on red. The approach, and how to add specs for a new pure function, is written up in [teachings/testing-pure-functions.md](./teachings/testing-pure-functions.md).
 
-These are *unit* tests of pure functions only — component/hook behavior and end-to-end flows are still exercised by the manual checklists above.
+These are *unit* tests of pure functions only. The core journeys get a browser-level pass from the smoke suite below; everything else about component and hook behavior is still exercised by the manual checklists above.
+
+---
+
+## End-to-end smoke suite (Playwright)
+
+*Stage 20 §3.2.* A small Playwright suite in [e2e/](../e2e/) drives the **production build** through the app's core journeys, once on a desktop viewport and once on a phone (Pixel 7). It's a safety net for refactors like the App.jsx split, not a replacement for the checklists above. Run it with:
+
+```bash
+npx playwright install chromium   # once per machine
+npm run test:e2e
+```
+
+**Hermetic by design.** [playwright.config.js](../playwright.config.js) builds the app into `dist-e2e/` with `VITE_SUPABASE_URL=https://stub.supabase.co`, serves it with `vite preview` on port 4180, and every test installs [e2e/support/supabaseStub.js](../e2e/support/supabaseStub.js) before the page loads. The stub answers PostgREST, Auth and Storage from in-memory tables seeded by [e2e/support/fixtures.js](../e2e/support/fixtures.js) (two accounts, three recipes, a fresh copy per test), and aborts any other off-origin request. So there are no secrets in CI, no network, and nothing can touch the shared Supabase project, which matters because there is only one database (see "Environments" above). The suite never reuses a running server: a `npm run preview` left open serves a build pointed at the real project.
+
+**What it covers** (18 specs, run on both projects: 36 runs in under a minute, build included):
+
+| Spec | Journey |
+|---|---|
+| `browse` | An anonymous visitor sees the grid and opens a recipe; a recipe deep link renders and survives a reload |
+| `auth` | Sign in through the form; a wrong password shows the error and stays signed out; signed-out visitors are sent home from every protected page; signed in, each of the six (`/new`, `/bookmarks`, `/profile`, `/profile/following`, `/plan`, `/recipe/:id/edit`) shows its own heading on a deep link and after a reload, and the edit page loads the right recipe |
+| `create` | New Recipe, fill title, one ingredient and one step, Save: it's on the grid, and the stub holds the recipe, ingredient and step rows |
+| `shopping` | Add a recipe's ingredients to the shopping list, remove the recipe, then Undo |
+| `bookmarks` | Bookmark a recipe from its page, and it's on My Bookmarks |
+| `toggles` | A bookmark, a like and a follow, each tapped while the stub holds the first load of your own bookmarks, likes or follows open, stay tapped once that load answers |
+
+**It caught real bugs on the way in.** Reloading or pasting a link to any protected page (`/new`, `/bookmarks`, `/profile`, `/profile/following`, `/plan`, `/recipe/:id/edit`) while signed in bounced to the home page, because those routes decided before `getSession()` had restored the session. They now wait for the `sessionLoaded` sentinel first, and the edit page also waits for its own recipe fetch (ROADMAP, "Ad-hoc polish"). The `auth` spec pins both. It checks each page's heading rather than only its URL, because a URL check can pass in the instant before a redirect fires. And a bookmarks spec that failed now and then was a real race: a tap during the first load of your bookmarks, likes or follows was undone on screen when that load answered. The hooks now lay such taps over the answer (ROADMAP, "Ad-hoc polish"), and the `toggles` spec reproduces the race every time by holding the load open.
+
+**What the stub doesn't do.** RLS (it returns whatever the filters select, so RLS stays a SQL check), `or=` filters (search), realtime, RPCs (they return `null`), MFA beyond an empty factor list, and real Storage (every object is a 1×1 PNG). A spec that needs one of these should extend the stub, never reach the network.
+
+**Adding a spec.** Import `test` and `expect` from [e2e/support/test.js](../e2e/support/test.js), not from `@playwright/test`, so the stub is always installed. `test.use({ signedInAs: USERS.ada })` starts a test signed in (the session is put in localStorage before the app boots, and again on every load, so don't reload a test that signs out); the `stub` fixture exposes `stub.tables` for asserting writes, `stub.requests` for debugging, and `stub.delay(table, ms)` to hold a table's GET answers. A held answer is computed when the request arrives, so like a real read it misses writes made while it's held. Prefer role and label locators, and seed what a spec needs in fixtures.js.
+
+**In CI**, the `e2e` job in [ci.yml](../.github/workflows/ci.yml) runs it on every pull request and push to `main`. When it fails, the job uploads the HTML report, with a trace for each failed test, as the `playwright-report` artifact: unzip it and run `npx playwright show-report <folder>`.
 
 ---
 
@@ -1038,7 +1070,7 @@ These are *unit* tests of pure functions only — component/hook behavior and en
 
 Areas to flesh out as the app matures:
 
-- **E2E coverage** — Playwright/Vitest browser tests for the auth flow (login, signup, password reset), recipe CRUD, and social actions once those exist. *(Pure-lib unit coverage now exists — see "Automated tests" above; this is the still-missing browser/E2E layer.)*
+- **Wider E2E coverage** — the smoke suite above covers sign-in, create, the shopping list and bookmarks. Still manual: signup and password reset, edit and delete, comments and likes, cookbooks, the meal plan, cooking mode, import, and admin moderation. Add specs as those areas change, extending the stub as needed.
 - **RLS verification** — a small script that hits the Supabase REST API as an anonymous client and confirms private recipes are not leaked.
 - **Storage privacy** — once the `recipe-images` bucket privacy gap from [DATABASE_DECISIONS.md](./DATABASE_DECISIONS.md) is addressed, add a check that confirms private recipes' covers aren't fetchable without auth.
 - **Mobile snapshot tests** — once enough UI is settled, screenshot the grid at common breakpoints to catch unintended layout regressions.

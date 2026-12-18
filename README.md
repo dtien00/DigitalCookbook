@@ -87,13 +87,14 @@ npm run preview    # Preview the production build
 npm run lint       # ESLint
 npm test           # Vitest, one-shot
 npm run test:watch # Vitest, watch mode
+npm run test:e2e   # Playwright smoke suite (run `npx playwright install chromium` once first)
 ```
 
 ## Testing & CI
 
-Unit tests cover the pure, framework-free core modules — currently the shopping-list provenance/merge engine ([src/lib/shoppingListCore.js](./src/lib/shoppingListCore.js)) and the drag-reorder math ([src/lib/dragSortCore.js](./src/lib/dragSortCore.js)). Manual per-feature test checklists live in [refs/TESTING.md](./refs/TESTING.md).
+Unit tests (Vitest) cover the pure, framework-free modules in [src/lib/](./src/lib/): quantity parsing and scaling, the shopping-list provenance/merge engine, drag-reorder math, recipe import, ingredient sections, and more. A Playwright smoke suite in [e2e/](./e2e/) drives the production build through the core journeys on a desktop and a phone viewport, against an in-memory Supabase stand-in, so it needs no secrets and never touches real data. Manual per-feature test checklists live in [refs/TESTING.md](./refs/TESTING.md), along with how to run and extend both suites.
 
-Every push to `main` and every PR runs [GitHub Actions](./.github/workflows/ci.yml): **lint**, **unit tests**, a **production build**, and a **Docker image build**.
+Every push to `main` and every PR runs [GitHub Actions](./.github/workflows/ci.yml): **lint**, **unit tests**, a **production build**, the **Playwright smoke suite**, and a **Docker image build**.
 
 ## Docker
 

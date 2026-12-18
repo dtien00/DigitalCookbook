@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { overlayPendingIds, recordPending } from '../lib/pendingToggles'
 
 // Split hook (Stage 20 §1.2): the two things this hook exposes have very
 // different natural sizes, so they now have two different sources.
@@ -34,6 +35,10 @@ import { supabase } from '../lib/supabaseClient'
 export function useLikes(userId) {
     const [likeCounts, setLikeCounts] = useState(() => new Map())
     const [userLikedIds, setUserLikedIds] = useState(() => new Set())
+    // Taps made while the first fetch below is in flight, so its answer
+    // (read before their writes) can't undo them on screen. null otherwise.
+    // See src/lib/pendingToggles.js.
+    const pendingRef = useRef(null)
     const [loading, setLoading] = useState(true)
 
     // Mirror the count Map into a ref so `refetch` can read the currently
@@ -89,7 +94,9 @@ export function useLikes(userId) {
             return
         }
 
-        (async () => {
+        pendingRef.current = new Map()
+
+        ;(async () => {
             const { data, error } = await supabase
                 .from('likes')
                 .select('recipe_id')
@@ -97,16 +104,17 @@ export function useLikes(userId) {
 
             if (!active) return
 
-            if (error) {
-                console.error('Failed to fetch your likes:', error.message)
-                setUserLikedIds(new Set())
-            } else {
-                setUserLikedIds(new Set(data.map(r => r.recipe_id)))
-            }
+            if (error) console.error('Failed to fetch your likes:', error.message)
+            const fetched = error ? [] : data.map(r => r.recipe_id)
+            setUserLikedIds(overlayPendingIds(fetched, pendingRef.current))
+            pendingRef.current = null
             setLoading(false)
         })()
 
-        return () => { active = false }
+        return () => {
+            active = false
+            pendingRef.current = null
+        }
     }, [userId])
 
     // Re-sync to server truth. Used by the admin "Reset likes" path, which
@@ -150,6 +158,7 @@ export function useLikes(userId) {
             else next.add(recipeId)
             return next
         })
+        const undoPending = recordPending(pendingRef, recipeId, !wasLiked)
         setLikeCounts(prev => {
             const next = new Map(prev)
             const newCount = currentCount + (wasLiked ? -1 : 1)
@@ -181,6 +190,7 @@ export function useLikes(userId) {
                 else next.delete(recipeId)
                 return next
             })
+            undoPending()
             setLikeCounts(prev => {
                 const next = new Map(prev)
                 if (currentCount > 0) next.set(recipeId, currentCount)
