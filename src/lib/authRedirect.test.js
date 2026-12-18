@@ -2,7 +2,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { getAuthRedirectURL } from './authRedirect'
 
 // ─────────────────────────────────────────────────────────────────────────────
-// EXERCISE (fill this in yourself). Run it with:
+// EXERCISE — completed 2026-12-18 (review notes: the "Exercise review" section
+// of refs/teachings/testing-with-stubbed-globals.md). Run it with:
 //     npx vitest run src/lib/authRedirect.test.js
 //
 // Unlike scaleQuantity / parseQuantity, getAuthRedirectURL is NOT pure: it reads
@@ -34,36 +35,50 @@ afterEach(() => {
 })
 
 describe('getAuthRedirectURL', () => {
-    // ── WORKED EXAMPLE (the template) — copy this shape into each pending test:
-    //    stubEnv(...) → call getAuthRedirectURL(...) → assert the string.
+    // ── Branch 1: the base — `VITE_SITE_URL || window.location.origin` (line 19)
     it('uses VITE_SITE_URL as the base when it is set', () => {
         stubEnv({ siteUrl: 'https://kitchi.app' })
         expect(getAuthRedirectURL('/recipe/5')).toBe('https://kitchi.app/recipe/5')
     })
-
-    // ── YOUR TURN. These are it.todo (shown as "todo", not fake-green). For each:
-    //    change `it.todo('x')` → `it('x', () => { ... })`, choose the stubEnv
-    //    inputs, PREDICT the output by reading authRedirect.js, then assert.
-    //    Red-first is fine — read the diff and reconcile to green.
     it('falls back to window.location.origin when VITE_SITE_URL is empty/unset', () => {
-        stubEnv({ siteUrl: 'https://kitchi.app' })
-        expect(getAuthRedirectURL('')).toBe('https://kitchi.app/')
-    })  // stub origin, no siteUrl
-    it('defaults the path to window.location.pathname when no path is passed', () => {
-        stubEnv({ siteUrl: '' })
-        expect(getAuthRedirectURL('')).toBe('http://localhost:5175/')
-    })  // call getAuthRedirectURL() with no arg
-    it('lets an explicit path override the current pathname', () => {
-        stubEnv({ siteUrl: 'https://kitchi.app' })
-        expect(getAuthRedirectURL('recipe/5')).toBe('https://kitchi.app/recipe/5')
-    })  // path arg wins over pathname
-    it('strips a trailing slash on the base so there is no double slash', () => {
-        stubEnv({ siteUrl: 'https://kitchi.app' })
-        expect(getAuthRedirectURL('//recipe/5')).toBe('https://kitchi.app/recipe/5')
-    })  // boundary: siteUrl ends in "/"
-    it.todo('adds a leading slash when the path lacks one')                             // "dashboard" → ".../dashboard"
+        stubEnv({ origin: 'https://preview-abc123.vercel.app' })
+        expect(getAuthRedirectURL('/recipe/5')).toBe('https://preview-abc123.vercel.app/recipe/5')
+    })
+    it('prefers VITE_SITE_URL over a different window origin', () => {
+        // The Preview-deploy case the module exists for (authRedirect.js:5-9):
+        // the browser is on a fresh *.vercel.app origin, Supabase only allows
+        // the canonical one, so the env var has to win.
+        stubEnv({ siteUrl: 'https://kitchi.app', origin: 'https://preview-abc123.vercel.app' })
+        expect(getAuthRedirectURL('/recipe/5')).toBe('https://kitchi.app/recipe/5')
+    })
 
-    // ── STRETCH (optional): add one more boundary worth pinning. Hints: what does
-    //    a bare "/" path produce? If VITE_SITE_URL is set AND origin differs,
-    //    which one wins (and which line makes that call)?
+    // ── Branch 2: the path — `path ?? window.location.pathname` (line 20)
+    it('defaults the path to window.location.pathname when no path is passed', () => {
+        stubEnv({ siteUrl: 'https://kitchi.app', pathname: '/recipe/42' })
+        expect(getAuthRedirectURL()).toBe('https://kitchi.app/recipe/42')
+    })
+    it('lets an explicit path override the current pathname', () => {
+        stubEnv({ siteUrl: 'https://kitchi.app', pathname: '/recipe/42' })
+        expect(getAuthRedirectURL('/auth/update-password')).toBe('https://kitchi.app/auth/update-password')
+    })
+    it('treats an empty-string path as explicit, not as "use the pathname"', () => {
+        // Boundary of `??` vs `||`: only null/undefined fall back, so '' is a
+        // real (empty) path and lands on the site root, not on /recipe/42.
+        stubEnv({ siteUrl: 'https://kitchi.app', pathname: '/recipe/42' })
+        expect(getAuthRedirectURL('')).toBe('https://kitchi.app/')
+    })
+
+    // ── Branch 3: the join — trim the base's trailing "/", ensure a leading "/" (line 21)
+    it('strips a trailing slash on the base so there is no double slash', () => {
+        stubEnv({ siteUrl: 'https://kitchi.app/' })
+        expect(getAuthRedirectURL('/recipe/5')).toBe('https://kitchi.app/recipe/5')
+    })
+    it('adds a leading slash when the path lacks one', () => {
+        stubEnv({ siteUrl: 'https://kitchi.app' })
+        expect(getAuthRedirectURL('dashboard')).toBe('https://kitchi.app/dashboard')
+    })
+    it('maps a bare "/" path to the site root, even with a trailing-slash base', () => {
+        stubEnv({ siteUrl: 'https://kitchi.app/' })
+        expect(getAuthRedirectURL('/')).toBe('https://kitchi.app/')
+    })
 })

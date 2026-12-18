@@ -60,6 +60,21 @@ npx vitest run src/lib/authRedirect.test.js
 
 `it.todo` shows as *todo* (not fake-green), so the runner tells you how many are left. When all convert to green, `npm test` should still pass the whole suite. Then ping me to review.
 
+### Exercise review (2026-12-18)
+
+All nine cases are green and the full suite still passes. Four of the five drafts were green before review, but three of those four passed without testing the branch their name promised. The stub never varied the input that branch reads:
+
+| Draft | What it actually did | Fix |
+|---|---|---|
+| falls back to `window.location.origin` | stubbed `siteUrl`, so the `\|\|` never reached `origin` | stub only `origin` (a Preview URL) and assert it comes back |
+| defaults the path to `pathname` | called `getAuthRedirectURL('')`, and `''` is not nullish, so `??` never fell back | call with **no argument** and stub a non-root `pathname` (`/recipe/42`) |
+| explicit path overrides `pathname` | left `pathname` at its default `/`, so "override" was indistinguishable from "default" | stub `pathname: '/recipe/42'`, pass `/auth/update-password`, assert the argument wins |
+| strips a trailing slash on the base | put the extra slash on the **path** (`//recipe/5`); the code only trims the **base** | stub `siteUrl: 'https://kitchi.app/'` with `/recipe/5` (that was the one red test, and it was right to be red) |
+
+The proof: against a broken copy of `authRedirect.js` where `path ?? window.location.pathname` became `path || ...`, or ignored `pathname` entirely, the original drafts stayed 4/4 green. The finished file fails on each of those, and on dropping the slash trim, the leading-slash fix, or swapping the base precedence. That is the general lesson, and it is the idea behind **mutation testing**: *a passing test is only evidence if it would fail when the branch it names is broken.* So before trusting green, ask "which input did my stub change, and does the branch I named read that input?"
+
+Two cases were added beyond the brief. The **stretch**: `VITE_SITE_URL` beats a different `origin`, which is the Preview-deploy case the module exists for. The **`''` boundary**: the empty-string path is treated as explicit, which pins `??` vs `||`, the exact confusion in the second draft. `//recipe/5` → `…//recipe/5` is real behaviour but not a real input (a pathname never starts with `//`), so it is left unpinned.
+
 ## Do it yourself next time — for an *impure* function
 
 1. **Read the source and list its FREE variables** — the values it reads that aren't parameters (`window`, `import.meta.env`, `Date.now`, a singleton). Each is a seam you must control.
