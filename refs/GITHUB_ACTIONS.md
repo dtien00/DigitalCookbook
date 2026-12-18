@@ -9,6 +9,12 @@
 > (now also clean, after the intentional `react-hooks/exhaustive-deps` sites were annotated). Deploy
 > stays with Vercel — CI gates, Vercel ships.
 >
+> Since the Stage 20 toolchain refresh the jobs use `actions/checkout@v6`, `actions/setup-node@v7`
+> and `actions/upload-artifact@v7`. The v4s targeted GitHub's deprecated Node 20 runtime, and every
+> run warned about it. The app itself still builds and tests on Node 22, the oldest Node line that
+> both Vite 8 and Vitest 5 support. Node 22 reaches end of life on 30 April 2027, so move CI, the
+> Dockerfile and Vercel to a newer LTS line (24 or 26) together before then.
+>
 > Companion docs: [STACKS_EXPAND.md](./STACKS_EXPAND.md) (why), [DOCKER.md](./DOCKER.md)
 > (also implemented), [TERRAFORM.md](./TERRAFORM.md) (still a proposal).
 
@@ -93,11 +99,11 @@ jobs:
   lint-and-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - run: npm ci
@@ -156,13 +162,13 @@ jobs:
       contents: read
       packages: write          # required to push to GHCR
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@v6
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           push: true
@@ -185,8 +191,8 @@ in parallel with `verify` and `docker`:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -194,7 +200,7 @@ in parallel with `verify` and `docker`:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: playwright-report/
