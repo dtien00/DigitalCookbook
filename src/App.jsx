@@ -1851,7 +1851,9 @@ function EditRecipeRoute({ recipes, session, onComplete }) {
     const [fetchState, setFetchState] = useState('idle')
 
     const cached = recipes.find(r => r.id === id)
-    const recipe = cached || fetchedRecipe
+    // Only the fetch for this id counts: after a switch to another id, the
+    // previous recipe must not render while the new one loads.
+    const recipe = cached || (fetchedRecipe?.id === id ? fetchedRecipe : null)
 
     useEffect(() => {
         if (cached) {
@@ -1874,7 +1876,13 @@ function EditRecipeRoute({ recipes, session, onComplete }) {
         return () => { cancelled = true }
     }, [id, cached])
 
-    if (!recipe && fetchState === 'loading') {
+    // Leave only once the fetch has said the recipe isn't there. The first
+    // render of a deep link or reload comes before the effect above has
+    // started the fetch (fetchState is still 'idle' and the grid hasn't
+    // loaded), so redirecting on a bare `!recipe` bounced every reload of
+    // this page to '/'. The smoke suite's auth spec pins it.
+    if (!recipe && fetchState === 'notfound') return <Navigate to="/" replace />
+    if (!recipe) {
         return (
             <div className="paper-grain min-h-screen flex items-center justify-center">
                 <p className="font-display italic text-rose" role="status">Loading recipe…</p>
@@ -1882,7 +1890,6 @@ function EditRecipeRoute({ recipes, session, onComplete }) {
         )
     }
 
-    if (!recipe) return <Navigate to="/" replace />
     if (recipe.author_id !== session.user.id) return <Navigate to={`/recipe/${id}`} replace />
 
     return <CreateRecipe userId={session.user.id} recipeToEdit={recipe} onComplete={onComplete} />

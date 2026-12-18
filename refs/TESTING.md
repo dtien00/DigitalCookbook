@@ -1050,12 +1050,12 @@ npm run test:e2e
 | Spec | Journey |
 |---|---|
 | `browse` | An anonymous visitor sees the grid and opens a recipe; a recipe deep link renders and survives a reload |
-| `auth` | Sign in through the form; a wrong password shows the error and stays signed out; signed-out visitors are sent home from `/new`, `/bookmarks` and `/profile`; signed in, those deep links survive a reload |
+| `auth` | Sign in through the form; a wrong password shows the error and stays signed out; signed-out visitors are sent home from every protected page; signed in, each of the six (`/new`, `/bookmarks`, `/profile`, `/profile/following`, `/plan`, `/recipe/:id/edit`) shows its own heading on a deep link and after a reload, and the edit page loads the right recipe |
 | `create` | New Recipe, fill title, one ingredient and one step, Save: it's on the grid, and the stub holds the recipe, ingredient and step rows |
 | `shopping` | Add a recipe's ingredients to the shopping list, remove the recipe, then Undo |
 | `bookmarks` | Bookmark a recipe from its page, and it's on My Bookmarks |
 
-**Its first run caught a real bug.** Reloading or pasting a link to any protected page (`/new`, `/bookmarks`, `/profile`, `/profile/following`, `/plan`, `/recipe/:id/edit`) while signed in bounced to the home page, because those routes decided before `getSession()` had restored the session. They now wait for the `sessionLoaded` sentinel first (ROADMAP, "Ad-hoc polish"). The `auth` spec's reload test pins it.
+**Its first run caught a real bug.** Reloading or pasting a link to any protected page (`/new`, `/bookmarks`, `/profile`, `/profile/following`, `/plan`, `/recipe/:id/edit`) while signed in bounced to the home page, because those routes decided before `getSession()` had restored the session. They now wait for the `sessionLoaded` sentinel first, and the edit page also waits for its own recipe fetch (ROADMAP, "Ad-hoc polish"). The `auth` spec pins both. It checks each page's heading rather than only its URL, because a URL check can pass in the instant before a redirect fires.
 
 **What the stub doesn't do.** RLS (it returns whatever the filters select, so RLS stays a SQL check), `or=` filters (search), realtime, RPCs (they return `null`), MFA beyond an empty factor list, and real Storage (every object is a 1×1 PNG). A spec that needs one of these should extend the stub, never reach the network.
 
