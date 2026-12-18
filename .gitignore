@@ -76,6 +76,12 @@ vite.config.*.timestamp-*
 # Test coverage (if you add testing later)
 coverage/
 
+# Playwright smoke suite output (npm run test:e2e): the stub-pointed build,
+# per-test traces/screenshots, and the HTML report.
+dist-e2e/
+test-results/
+playwright-report/
+
 # TypeScript incremental build info (if you migrate later)
 *.tsbuildinfo
 
