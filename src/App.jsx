@@ -579,6 +579,19 @@ function App() {
         fetchRecipes({ page: 0, append: false })
     }
 
+    // Protected routes. Until getSession() resolves, `session` is null even
+    // for a signed-in user, so gating on `session` alone bounced every reload
+    // or pasted link of a protected page to '/' (the Playwright smoke suite's
+    // first run caught it on /new, /bookmarks and /profile). Wait for the
+    // `sessionLoaded` sentinel — the same one AdminReports already uses —
+    // showing the route loader, then decide. Takes a render function rather
+    // than an element, so props like `session.user.id` are only evaluated
+    // once a session exists.
+    const requireSession = (render) => {
+        if (!sessionLoaded) return <RouteLoading />
+        return session ? render() : <Navigate to="/" replace />
+    }
+
     return (
         <>
             <EnvBanner />
@@ -608,78 +621,68 @@ function App() {
                 />
                 <Route
                     path="/plan"
-                    element={
-                        session
-                            ? <MealPlan
-                                session={session}
-                                onBack={() => navigate('/')}
-                                onRecipeClick={handleRecipeClick}
-                                addToShoppingList={addToShoppingList}
-                                basket={basket}
-                                onViewShoppingList={() => navigate('/shopping-list')}
-                            />
-                            : <Navigate to="/" replace />
-                    }
+                    element={requireSession(() => (
+                        <MealPlan
+                            session={session}
+                            onBack={() => navigate('/')}
+                            onRecipeClick={handleRecipeClick}
+                            addToShoppingList={addToShoppingList}
+                            basket={basket}
+                            onViewShoppingList={() => navigate('/shopping-list')}
+                        />
+                    ))}
                 />
                 <Route
                     path="/recipe/:id/edit"
-                    element={
-                        session
-                            ? <EditRecipeRoute recipes={recipes} session={session} onComplete={handleCreateComplete} />
-                            : <Navigate to="/" replace />
-                    }
+                    element={requireSession(() => (
+                        <EditRecipeRoute recipes={recipes} session={session} onComplete={handleCreateComplete} />
+                    ))}
                 />
                 <Route
                     path="/new"
-                    element={
-                        session
-                            ? <CreateRecipe userId={session.user.id} onComplete={handleCreateComplete} />
-                            : <Navigate to="/" replace />
-                    }
+                    element={requireSession(() => (
+                        <CreateRecipe userId={session.user.id} onComplete={handleCreateComplete} />
+                    ))}
                 />
                 <Route
                     path="/profile"
-                    element={
-                        session
-                            ? <Profile
-                                session={session}
-                                onBack={() => navigate('/')}
-                                onRecipeClick={handleRecipeClick}
-                                isFavorited={isFavorited}
-                                onToggleFavorite={handleBookmarkClick}
-                                likeCount={likeCount}
-                                userLiked={userLiked}
-                                seedCounts={seedCounts}
-                                onToggleLike={handleLikeClick}
-                                backdrop={backdrop}
-                                onChooseBackdrop={chooseBackdrop}
-                                cookbooks={cookbooksApi.cookbooks}
-                                createCookbook={cookbooksApi.createCookbook}
-                                deleteCookbook={cookbooksApi.deleteCookbook}
-                                cookbooksLoading={cookbooksApi.loading}
-                                isAdmin={isAdmin}
-                                mfa={mfa}
-                            />
-                            : <Navigate to="/" replace />
-                    }
+                    element={requireSession(() => (
+                        <Profile
+                            session={session}
+                            onBack={() => navigate('/')}
+                            onRecipeClick={handleRecipeClick}
+                            isFavorited={isFavorited}
+                            onToggleFavorite={handleBookmarkClick}
+                            likeCount={likeCount}
+                            userLiked={userLiked}
+                            seedCounts={seedCounts}
+                            onToggleLike={handleLikeClick}
+                            backdrop={backdrop}
+                            onChooseBackdrop={chooseBackdrop}
+                            cookbooks={cookbooksApi.cookbooks}
+                            createCookbook={cookbooksApi.createCookbook}
+                            deleteCookbook={cookbooksApi.deleteCookbook}
+                            cookbooksLoading={cookbooksApi.loading}
+                            isAdmin={isAdmin}
+                            mfa={mfa}
+                        />
+                    ))}
                 />
                 <Route
                     path="/profile/following"
-                    element={
-                        session
-                            ? <FollowingPhonebook
-                                session={session}
-                                isFollowing={isFollowing}
-                                onUnfollow={toggleFollow}
-                                isFavorited={isFavorited}
-                                onToggleFavorite={handleBookmarkClick}
-                                likeCount={likeCount}
-                                userLiked={userLiked}
-                                seedCounts={seedCounts}
-                                onToggleLike={handleLikeClick}
-                            />
-                            : <Navigate to="/" replace />
-                    }
+                    element={requireSession(() => (
+                        <FollowingPhonebook
+                            session={session}
+                            isFollowing={isFollowing}
+                            onUnfollow={toggleFollow}
+                            isFavorited={isFavorited}
+                            onToggleFavorite={handleBookmarkClick}
+                            likeCount={likeCount}
+                            userLiked={userLiked}
+                            seedCounts={seedCounts}
+                            onToggleLike={handleLikeClick}
+                        />
+                    ))}
                 />
                 <Route
                     path="/profile/:id"
@@ -725,21 +728,19 @@ function App() {
                 />
                 <Route
                     path="/bookmarks"
-                    element={
-                        session
-                            ? <MyBookmarks
-                                session={session}
-                                onBack={() => navigate('/')}
-                                onRecipeClick={handleRecipeClick}
-                                isFavorited={isFavorited}
-                                onToggleFavorite={handleBookmarkClick}
-                                likeCount={likeCount}
-                                userLiked={userLiked}
-                                fetchCounts={fetchCounts}
-                                onToggleLike={handleLikeClick}
-                            />
-                            : <Navigate to="/" replace />
-                    }
+                    element={requireSession(() => (
+                        <MyBookmarks
+                            session={session}
+                            onBack={() => navigate('/')}
+                            onRecipeClick={handleRecipeClick}
+                            isFavorited={isFavorited}
+                            onToggleFavorite={handleBookmarkClick}
+                            likeCount={likeCount}
+                            userLiked={userLiked}
+                            fetchCounts={fetchCounts}
+                            onToggleLike={handleLikeClick}
+                        />
+                    ))}
                 />
                 <Route
                     path="/admin/reports"
