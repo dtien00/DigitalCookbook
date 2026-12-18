@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
+import { useAppServices } from '../context/AppServices'
 import RecipeDetail from '../components/RecipeDetail'
 
 // RecipeDetail route wrapper. URL is /recipe/:id; the recipe lookup is a
@@ -14,20 +15,14 @@ import RecipeDetail from '../components/RecipeDetail'
 //      currently-loaded page count.
 // RLS handles visibility automatically — private recipes belonging to other
 // users return no row, which we surface as a "not found" empty state.
-export default function RecipeDetailRoute({
-    session, recipes, isAdmin,
-    excludedAllergens,
-    isFavorited, likeCount, userLiked, seedCounts,
-    refetchLikes, refetchFavorites,
-    onEditRecipe, onRecipeDeleted, onBookmarkClick, onLikeClick, onRequireAuth,
-    cookbooks, isRecipeInCookbook, addRecipeToCookbook, removeRecipeFromCookbook, createCookbook,
-    addToShoppingList,
-    mfa, submitReport,
-    onOpenTimerSheet, onStartTimer, onAddToPlan,
-    pushRecipeHistory,
-}) {
+//
+// Everything else RecipeDetail needs from App it reads itself, with
+// useAppServices(); this wrapper only finds the recipe and says where its
+// back, edit and delete actions go.
+export default function RecipeDetailRoute() {
     const { id } = useParams()
     const navigate = useNavigate()
+    const { recipes, seedCounts, pushRecipeHistory, onRecipeDeleted } = useAppServices()
     const [fetchedRecipe, setFetchedRecipe] = useState(null)
     const [fetchState, setFetchState] = useState('idle') // 'idle' | 'loading' | 'notfound'
 
@@ -80,7 +75,7 @@ export default function RecipeDetailRoute({
                 }
             })
         return () => { cancelled = true }
-    }, [id, cached])
+    }, [id, cached, seedCounts])
 
     if (!recipe && fetchState === 'loading') {
         return (
@@ -115,32 +110,9 @@ export default function RecipeDetailRoute({
     return (
         <RecipeDetail
             recipe={recipe}
-            userId={session?.user.id}
-            isAdmin={isAdmin}
-            excludedAllergens={excludedAllergens}
             onBack={() => navigate('/')}
-            onEdit={onEditRecipe}
+            onEdit={() => navigate(`/recipe/${recipe.id}/edit`)}
             onDelete={onRecipeDeleted}
-            favorited={isFavorited(recipe.id)}
-            onToggleFavorite={() => onBookmarkClick(recipe.id)}
-            liked={userLiked(recipe.id)}
-            likeCount={likeCount(recipe.id)}
-            onToggleLike={() => onLikeClick(recipe.id)}
-            onAddToPlan={onAddToPlan ? () => onAddToPlan(recipe) : undefined}
-            refetchLikes={refetchLikes}
-            refetchFavorites={refetchFavorites}
-            onRequireAuth={onRequireAuth}
-            session={session}
-            cookbooks={cookbooks}
-            isRecipeInCookbook={isRecipeInCookbook}
-            addRecipeToCookbook={addRecipeToCookbook}
-            removeRecipeFromCookbook={removeRecipeFromCookbook}
-            createCookbook={createCookbook}
-            addToShoppingList={addToShoppingList}
-            mfa={mfa}
-            submitReport={submitReport}
-            onOpenTimerSheet={onOpenTimerSheet}
-            onStartTimer={onStartTimer}
         />
     )
 }

@@ -1,6 +1,7 @@
 import { useState, useEffect, lazy } from 'react'
 import { Navigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
+import { useAppServices } from '../context/AppServices'
 
 // Code-split like App's other route views (FABLE.md §1.1); the same chunk as
 // the /new route's CreateRecipe, fetched on first use of either.
@@ -11,8 +12,9 @@ const CreateRecipe = lazy(() => import('../components/CreateRecipe'))
 // can edit, so anyone else who lands on /recipe/:id/edit gets bounced to
 // the read-only detail view. The Route-level `session` guard above this
 // component handles the anonymous case.
-export default function EditRecipeRoute({ recipes, session, onComplete }) {
+export default function EditRecipeRoute() {
     const { id } = useParams()
+    const { recipes, session, onRecipeSaved } = useAppServices()
     const [fetchedRecipe, setFetchedRecipe] = useState(null)
     const [fetchState, setFetchState] = useState('idle')
 
@@ -58,5 +60,5 @@ export default function EditRecipeRoute({ recipes, session, onComplete }) {
 
     if (recipe.author_id !== session.user.id) return <Navigate to={`/recipe/${id}`} replace />
 
-    return <CreateRecipe userId={session.user.id} recipeToEdit={recipe} onComplete={onComplete} />
+    return <CreateRecipe userId={session.user.id} recipeToEdit={recipe} onComplete={onRecipeSaved} />
 }

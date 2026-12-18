@@ -19,6 +19,7 @@ import { useRecipeFeed } from './hooks/useRecipeFeed'
 import { useBackdrop } from './hooks/useBackdrop'
 import { useCookbooks } from './hooks/useCookbooks'
 import { useTimers } from './hooks/useTimers'
+import { AppServicesProvider } from './context/AppServices'
 import ErrorBoundary from './components/ErrorBoundary'
 import RouteLoading from './components/RouteLoading'
 import HomeView from './routes/HomeView'
@@ -289,10 +290,6 @@ function App() {
         setMenuOpen(false)
     }
 
-    const handleEditRecipe = (recipe) => {
-        navigate(`/recipe/${recipe.id}/edit`)
-    }
-
     const handleRecipeDeleted = () => {
         navigate('/')
         refreshRecipes()
@@ -382,33 +379,40 @@ function App() {
         isAdmin,
     }
 
-    const recipeDetailProps = {
-        session, recipes, isAdmin,
-        excludedAllergens,
-        isFavorited, likeCount, userLiked, seedCounts,
+    const handleCreateComplete = () => {
+        navigate('/')
+        refreshRecipes()
+    }
+
+    // What the recipe and edit pages read with useAppServices()
+    // (src/context/AppServices.js), in place of the props list RecipeDetailRoute
+    // used to pass on to RecipeDetail one name at a time.
+    const appServices = {
+        session, isAdmin, mfa, excludedAllergens,
+        // The home feed's rows: the recipe and edit pages look a recipe up
+        // here before fetching it.
+        recipes,
+        isFavorited, userLiked, likeCount, seedCounts,
         refetchLikes, refetchFavorites,
-        onEditRecipe: handleEditRecipe,
-        onRecipeDeleted: handleRecipeDeleted,
-        onBookmarkClick: handleBookmarkClick,
-        onLikeClick: handleLikeClick,
-        onRequireAuth: () => setShowAuth(true),
+        // These two ask a signed-out visitor to sign in first.
+        toggleBookmark: handleBookmarkClick,
+        toggleLike: handleLikeClick,
+        requireAuth: () => setShowAuth(true),
+        // Signed in only: the meal plan is per account.
+        addToPlan: session ? handleAddToPlanRequest : undefined,
         cookbooks: cookbooksApi.cookbooks,
         isRecipeInCookbook: cookbooksApi.isRecipeInCookbook,
         addRecipeToCookbook: cookbooksApi.addRecipeToCookbook,
         removeRecipeFromCookbook: cookbooksApi.removeRecipeFromCookbook,
         createCookbook: cookbooksApi.createCookbook,
         addToShoppingList,
-        mfa,
         submitReport,
-        onOpenTimerSheet: () => setTimerSheetOpen(true),
-        onAddToPlan: session ? handleAddToPlanRequest : undefined,
-        onStartTimer: startTimer,
+        openTimerSheet: () => setTimerSheetOpen(true),
+        startTimer,
         pushRecipeHistory,
-    }
-
-    const handleCreateComplete = () => {
-        navigate('/')
-        refreshRecipes()
+        // Both go back to the grid and reload it in the current sort.
+        onRecipeSaved: handleCreateComplete,
+        onRecipeDeleted: handleRecipeDeleted,
     }
 
     // Protected routes. Until getSession() resolves, `session` is null even
@@ -432,10 +436,11 @@ function App() {
                 the whole app. Keyed by pathname inside, so navigating away
                 from a crashed route recovers without a reload. */}
             <ErrorBoundary>
+            <AppServicesProvider value={appServices}>
             <Suspense fallback={<RouteLoading />}>
             <Routes>
                 <Route path="/" element={<HomeView {...homeViewProps} />} />
-                <Route path="/recipe/:id" element={<RecipeDetailRoute {...recipeDetailProps} />} />
+                <Route path="/recipe/:id" element={<RecipeDetailRoute />} />
                 <Route
                     path="/shopping-list"
                     element={
@@ -467,7 +472,7 @@ function App() {
                 <Route
                     path="/recipe/:id/edit"
                     element={requireSession(() => (
-                        <EditRecipeRoute recipes={recipes} session={session} onComplete={handleCreateComplete} />
+                        <EditRecipeRoute />
                     ))}
                 />
                 <Route
@@ -592,6 +597,7 @@ function App() {
                 <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
             </Suspense>
+            </AppServicesProvider>
             </ErrorBoundary>
             <div
                 aria-hidden={!showAuth}
