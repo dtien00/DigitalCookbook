@@ -156,10 +156,18 @@ export function useRecipeFeed({ userId, sessionLoaded, seedCounts }) {
         fetchRecipes({ page: pageRef.current + 1, append: true, config: sortConfig })
     }, [hasMore, loading, loadingMore, sortConfig, fetchRecipes])
 
+    // Page one again, in the current sort: after a recipe is saved or
+    // deleted. App used to call fetchRecipes() with no config here, which
+    // reloaded the grid newest-first while the sort menu still showed the
+    // user's choice.
+    const refresh = useCallback(() => {
+        fetchRecipes({ page: 0, append: false, config: sortConfig })
+    }, [sortConfig, fetchRecipes])
+
     return {
         recipes, loading, totalCount, hasMore, loadingMore,
         sortConfig, setSortConfig,
         loadMore,
-        fetchRecipes,
+        refresh,
     }
 }

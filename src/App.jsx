@@ -270,7 +270,7 @@ function App() {
         recipes, loading, totalCount, hasMore, loadingMore,
         sortConfig, setSortConfig,
         loadMore,
-        fetchRecipes,
+        refresh: refreshRecipes,
     } = useRecipeFeed({ userId: session?.user?.id ?? null, sessionLoaded, seedCounts })
 
     const handleLogout = async () => {
@@ -295,7 +295,7 @@ function App() {
 
     const handleRecipeDeleted = () => {
         navigate('/')
-        fetchRecipes({ page: 0, append: false })
+        refreshRecipes()
     }
 
     const handleRecipeClick = (recipe) => {
@@ -408,7 +408,7 @@ function App() {
 
     const handleCreateComplete = () => {
         navigate('/')
-        fetchRecipes({ page: 0, append: false })
+        refreshRecipes()
     }
 
     // Protected routes. Until getSession() resolves, `session` is null even
