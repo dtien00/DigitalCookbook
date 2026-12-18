@@ -15,6 +15,8 @@ A single-page React app bundled and dev-served by Vite. JSX (not TypeScript) for
 ### Trade-offs
 - No SSR, no built-in image optimization, no shareable URLs (yet). Acceptable for a personal/small-social cookbook; would be limiting if the app went truly public.
 
+> Update (Stage 20 toolchain refresh): Vite 8, which bundles with Rolldown for both the dev server and the build (it replaced Rollup and esbuild), with `@vitejs/plugin-react` 6, and Vitest 5 for the unit tests. Two things changed with it. The vendor chunks are now `build.rolldownOptions.output.codeSplitting` groups in [vite.config.js](../vite.config.js), because Rolldown dropped Rollup's object-form `manualChunks`. And the default build target is Vite's "baseline widely available" set: Chrome and Edge 111, Firefox 114, Safari 16.4 (iOS 16.4, March 2023). Older browsers may not run the bundle. Both tools need Node.js 22.12+ (or 24+).
+
 ## 2. Styling: Custom CSS today, Tailwind CSS in Stage 1
 
 ### Today
