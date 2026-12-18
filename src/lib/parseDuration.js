@@ -19,7 +19,7 @@ export function parseDurationToMs(raw) {
     // Every segment must be a run of digits (no signs, no decimals).
     if (!parts.every(p => /^\d+$/.test(p))) return null
 
-    let hrs = 0, mins = 0, secs = 0
+    let hrs = 0, mins, secs = 0
     if (parts.length === 1) {
         mins = parseInt(parts[0], 10)
     } else if (parts.length === 2) {

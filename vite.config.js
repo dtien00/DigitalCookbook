@@ -12,14 +12,18 @@ export default defineConfig({
   // so LAN IPs and trycloudflare tunnels work in dev. Dev-only — no effect on build.
   server: { host: true, allowedHosts: true },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
         // Stable vendor chunks (FABLE.md §1.1): the framework changes far
         // less often than app code, so giving it its own chunk lets
-        // returning visitors keep it cached across app deploys.
-        manualChunks: {
-          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          'supabase': ['@supabase/supabase-js'],
+        // returning visitors keep it cached across app deploys. Vite 8
+        // bundles with Rolldown, which dropped Rollup's object-form
+        // `manualChunks`; these groups match the same packages by path.
+        codeSplitting: {
+          groups: [
+            { name: 'react-vendor', test: /node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/, priority: 20 },
+            { name: 'supabase', test: /node_modules[\\/]@supabase[\\/]/, priority: 10 },
+          ],
         },
       },
     },

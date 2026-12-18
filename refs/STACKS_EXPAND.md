@@ -42,7 +42,7 @@ You can't evaluate "should we add AWS" without being precise about what already 
 
 | Concern | Current implementation | Where |
 |---|---|---|
-| **Frontend build** | Vite 5 → static `dist/` (React 18 + Tailwind v4, no TypeScript) | [package.json](../package.json) |
+| **Frontend build** | Vite 8 (Rolldown) → static `dist/` (React 18 + Tailwind v4, no TypeScript) | [package.json](../package.json) |
 | **Hosting / CDN** | Vercel Hobby, blanket SPA rewrite to `index.html` | [vercel.json](../vercel.json) |
 | **Server-side compute** | A *single* Vercel Edge Middleware (OG unfurls for crawlers) | [middleware.js](../middleware.js) |
 | **Backend / DB / Auth / Storage** | Supabase (managed Postgres + GoTrue + Storage), access via RLS | `src/lib/supabaseClient.js` |

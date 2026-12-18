@@ -97,7 +97,7 @@ export default function AuthorProfile({
 
         load()
         return () => { cancelled = true }
-    }, [id])
+    }, [id, seedCounts])
 
     // Viewing your own id → bounce to the self-edit route. Checked AFTER
     // useParams resolves; session may be null for anonymous viewers, in
