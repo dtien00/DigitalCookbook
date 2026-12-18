@@ -28,10 +28,10 @@ jobs:
         run: npm ci
 
       # Errors block the build; the documented react-hooks/exhaustive-deps
-      # omissions surface as advisory warnings (see .eslintrc.cjs). The stricter
-      # `npm run lint` (--max-warnings 0) is the local aspirational gate.
+      # omissions surface as advisory warnings (see eslint.config.js). The
+      # stricter `npm run lint` (--max-warnings 0) is the local aspirational gate.
       - name: Lint
-        run: npx eslint . --ext js,jsx
+        run: npx eslint .
 
       - name: Unit tests
         run: npm test

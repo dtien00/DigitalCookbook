@@ -5,7 +5,7 @@
 > plus a separate Docker image-build job and (since Stage 20 §3.2) a Playwright smoke job (§3.4), on
 > every push to `main` and every pull request. The design
 > discussion below is kept as the rationale. **As shipped:** the CI lint step gates on **errors**
-> (`npx eslint . --ext js,jsx`); the stricter `npm run lint` (`--max-warnings 0`) is the local gate
+> (`npx eslint .`, ESLint 10 with [eslint.config.js](../eslint.config.js)); the stricter `npm run lint` (`--max-warnings 0`) is the local gate
 > (now also clean, after the intentional `react-hooks/exhaustive-deps` sites were annotated). Deploy
 > stays with Vercel — CI gates, Vercel ships.
 >
@@ -45,7 +45,7 @@ value item in [STACKS_EXPAND.md](./STACKS_EXPAND.md).
 
 Right now the project already *has* the quality commands — they just aren't *enforced*:
 
-- `npm run lint` → `eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0`
+- `npm run lint` → `eslint . --report-unused-disable-directives --max-warnings 0` (it was `eslint . --ext js,jsx …` before the ESLint 10 flat config)
 - `npm run build` → `vite build`
 
 Nothing stops a lint error or a broken build from being merged except remembering to run them. CI
