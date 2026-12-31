@@ -1067,9 +1067,38 @@ Requires an admin account with a verified TOTP factor. "AAL1 session" = sign in 
 
 ---
 
+## Crash backup checklist (Stage 23a)
+
+> Verifies CreateRecipe's on-device backup ([recipeFormSnapshot.js](../src/lib/recipeFormSnapshot.js) + the wiring in [CreateRecipe.jsx](../src/components/CreateRecipe.jsx)). Client-only, with no migration. Use any test account. The key is `cookbook.recipeEdit:<userId>:new` on `/new` and `…:<recipeId>` in edit mode (DevTools → Application → Local Storage). "Wait a second" means the ~1s debounce.
+
+**Create (`/new`)**
+- [ ] **Refresh** — type a title, two ingredients and a step, wait a second, then refresh. The banner reads *"Unsaved changes from less than a minute ago on this device"* and the form is still **blank** (no auto-restore). **Restore** brings back every field, including sections, notes, timers, tags, allergen/dietary chips, servings, the visibility toggle and the column layout.
+- [ ] **Discard** — refresh again and tap **Discard**. The banner goes, the form stays blank, and the key is gone.
+- [ ] **Back-swipe / logo tap inside the debounce** — type a word and *immediately* tap the logo (or swipe back). Return to `/new`: the banner offers that word (the unmount flush, not the timer, saved it).
+- [ ] **Phone: photo-picker tab discard** (Android Chrome is the likeliest to discard) — on a long form, tap the cover or a step photo picker, open the camera and take a while, or open several heavy apps until the tab reloads on return. The banner offers the form, and its second line names the photos to re-attach (*"Re-attach the cover photo and the photo for step 2 …"*). Photos aren't restored, so re-pick them.
+- [ ] **Error-boundary reload** — force a render crash (e.g. throw from a component in dev) after typing, then tap **Reload the page** on the error card. The banner offers the form.
+- [ ] **Cancel** — on a changed form, **Cancel** asks *"Discard this recipe? …"*. Dismiss: you stay, and nothing changes. Accept: you leave, and the key is gone. On a pristine form, Cancel leaves without asking.
+- [ ] **Save clears it** — Save a recipe. The key is gone, and opening `/new` shows no banner.
+- [ ] **Typing with the banner open** — with a backup waiting, ignore the banner and type a different title. After a second the key holds the *new* title, and the banner is still there. **Restore** now asks *"Replace what you've entered with the backup from …?"* first.
+- [ ] **Batch import** — mid-batch, refresh. The banner offers the item you were reviewing (the queue itself isn't backed up, by design). Finishing a batch, by saving or skipping the last item, leaves no key behind.
+
+**Edit (`/recipe/:id/edit`)**
+- [ ] **Open is not an edit** — open your recipe's edit screen and wait. No key is written, and there's no banner.
+- [ ] **Refresh mid-edit** — change the title and a step, wait a second, then refresh. The banner appears **after** the recipe finishes loading, and Restore applies your edits on top of the loaded ingredients and steps (stored step photos still show).
+- [ ] **Undo back to the original** — change the title, wait, then type it back exactly. The key disappears.
+- [ ] **Recipe-scoped** — with a pending edit backup on recipe A, open recipe B's edit screen: no banner. `/new` doesn't offer A's edits either.
+- [ ] **Delete clears it** — leave an edit backup on a recipe, then delete the recipe from its detail page. Its key is gone.
+
+**Isolation & resilience**
+- [ ] **User-scoped** — leave a backup on `/new` as account A, sign out, and sign in as account B on the same browser. `/new` shows no banner for B. Sign back in as A and the banner is there.
+- [ ] **Private mode / no storage** — Safari private window (or block site data): the editor works normally, with no errors, no banner and nothing saved.
+- [ ] **Corrupt entry** — set the key's value to `{not json` in DevTools and reload. No banner, the key is dropped, and the editor works.
+
+---
+
 ## Automated tests (Vitest)
 
-Pure logic in `src/lib/` is unit-tested with Vitest — no browser, no Supabase, no mocks. Run the suite with:
+Logic in `src/lib/` is unit-tested with Vitest — no browser, no Supabase, no mocks (the one impure module, `authRedirect`, gets stubbed globals instead). Run the suite with:
 
 ```bash
 npm test
