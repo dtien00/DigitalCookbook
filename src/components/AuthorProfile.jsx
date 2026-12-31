@@ -76,7 +76,11 @@ export default function AuthorProfile({
                     .from('recipes_with_counts')
                     .select('*')
                     .eq('author_id', id)
-                    .order('created_at', { ascending: false }),
+                    // Published only, newest first (Stage 23b). RLS already
+                    // hides other people's drafts; this keeps the page right
+                    // for the author too.
+                    .not('published_at', 'is', null)
+                    .order('published_at', { ascending: false }),
             ])
 
             if (cancelled) return

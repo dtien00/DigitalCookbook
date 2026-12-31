@@ -141,7 +141,9 @@ export default function FollowingPhonebook({
             .from('recipes_with_counts')
             .select('*')
             .eq('author_id', selectedId)
-            .order('created_at', { ascending: false })
+            // Published only, newest first (Stage 23b; RLS hides drafts too).
+            .not('published_at', 'is', null)
+            .order('published_at', { ascending: false })
             .then(({ data, error }) => {
                 if (cancelled) return
                 if (error) {

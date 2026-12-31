@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import { useAppServices } from '../context/AppServices'
 import RecipeDetail from '../components/RecipeDetail'
+import { isDraftRecipe } from '../lib/recipeDrafts'
 
 // RecipeDetail route wrapper. URL is /recipe/:id; the recipe lookup is a
 // two-tier cascade:
@@ -39,8 +40,9 @@ export default function RecipeDetailRoute() {
             // Also record the view in the Recipe History breadcrumb list. We
             // pass the whole recipe so the hook can snapshot title/image/tags
             // for the drawer — the object is in hand here whether it came from
-            // the grid cache or the deep-link fetch.
-            pushRecipeHistory(recipe)
+            // the grid cache or the deep-link fetch. Not a draft (Stage 23b):
+            // the history drawer is a list of recipes, and a draft isn't one yet.
+            if (!isDraftRecipe(recipe)) pushRecipeHistory(recipe)
         }
         // recipe.id is the meaningful change signal; pushRecipeHistory is a
         // stable useCallback so it doesn't need to be a dep.
@@ -107,12 +109,16 @@ export default function RecipeDetailRoute() {
 
     if (!recipe) return null
 
+    // A draft is reached from the Drafts tab, so that's where Back and a
+    // delete return to; the grid never showed it, so it needs no reload.
+    const toDrafts = () => navigate('/profile?tab=drafts')
+    const isDraft = isDraftRecipe(recipe)
     return (
         <RecipeDetail
             recipe={recipe}
-            onBack={() => navigate('/')}
+            onBack={isDraft ? toDrafts : () => navigate('/')}
             onEdit={() => navigate(`/recipe/${recipe.id}/edit`)}
-            onDelete={onRecipeDeleted}
+            onDelete={isDraft ? toDrafts : onRecipeDeleted}
         />
     )
 }

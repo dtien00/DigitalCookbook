@@ -1391,11 +1391,50 @@ html[data-backdrop="digital"] .paper-grain {
   border-color: var(--color-ink);
 }
 
+/* Stage 23b — the dashed "Draft" chip, beside the editor's heading and in
+   the recipe page's kicker. Dashed because a draft is unfinished (the Drafts
+   tab's rows are dashed for the same reason); the border follows
+   currentColor so a surface can tint it. */
+.draft-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  line-height: 1.6;
+  white-space: nowrap;
+  color: #6b5d52;
+  background: transparent;
+  border: 1.5px dashed currentColor;
+  border-radius: 999px;
+}
+
 .form-actions {
   display: flex;
   justify-content: flex-end;
   gap: 15px;
   margin-top: 30px;
+}
+
+/* Stage 23b — with Save draft there are three actions, and at phone width
+   they don't fit one row without each label breaking in two. Cancel and
+   Save draft share the first row; Save Recipe takes the whole second row,
+   nearest the thumb. */
+@media (max-width: 640px) {
+  .form-actions.has-draft-action {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .form-actions.has-draft-action > button {
+    flex: 1 1 0;
+    white-space: nowrap;
+  }
+  .form-actions.has-draft-action > button[type="submit"] {
+    flex-basis: 100%;
+  }
 }
 
 textarea {

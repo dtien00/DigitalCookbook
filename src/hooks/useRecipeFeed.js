@@ -78,7 +78,7 @@ export function useRecipeFeed({ userId, sessionLoaded, seedCounts }) {
             //      popularity is the dominant signal once the user has
             //      asked for it.
             //   2. date   (if on)
-            //   3. created_at DESC as an implicit fallback if neither is on
+            //   3. published_at DESC as an implicit fallback if neither is on
             //   4. id DESC as the final tiebreaker, always applied — keeps
             //      pagination deterministic when many rows share the same
             //      key (common at like_count = 0). Without it, Postgres is
@@ -90,19 +90,25 @@ export function useRecipeFeed({ userId, sessionLoaded, seedCounts }) {
             // count). Used to size the column tier so layout doesn't reflow
             // as more pages load. Embed `ingredients(name)` so the
             // fridge-basket filter (Stage 10) can token-match without N+1.
+            //
+            // Drafts (Stage 23b, published_at IS NULL) never reach the grid.
+            // RLS shows a draft to its author, so the filter is what keeps an
+            // author's own drafts off their home page. "Date" means the date
+            // a recipe was published, so a draft finished today lands on top.
             let query = supabase
                 .from('recipes_with_counts')
                 .select('*, ingredients(name), author:profiles!author_id(id, username, full_name, avatar_url)', { count: 'exact' })
+                .not('published_at', 'is', null)
 
             if (config.likes.on) {
                 query = query.order('like_count', { ascending: config.likes.dir === 'asc' })
             }
             if (config.date.on) {
-                query = query.order('created_at', { ascending: config.date.dir === 'asc' })
+                query = query.order('published_at', { ascending: config.date.dir === 'asc' })
             } else if (!config.likes.on) {
                 // No metric on — fall back to date-desc so the grid is never
                 // nondeterministic.
-                query = query.order('created_at', { ascending: false })
+                query = query.order('published_at', { ascending: false })
             }
             query = query.order('id', { ascending: false })
 
@@ -124,8 +130,10 @@ export function useRecipeFeed({ userId, sessionLoaded, seedCounts }) {
     }, [seedCounts])
 
     // Fetch recipes for everyone, including anonymous visitors.
-    // RLS filters: `is_public OR auth.uid() = author_id`, so anon users
-    // see only public recipes; logged-in users see public + their own.
+    // RLS filters: `(is_public AND published) OR auth.uid() = author_id`
+    // (migration 029), so anon users see only published public recipes;
+    // logged-in users also see their own private ones (and their drafts,
+    // which the query above leaves out).
     // Refetch when the signed-in user OR the sort changes so:
     //   - private recipes appear/disappear with sign-in and sign-out
     //   - the order flips correctly when the user switches sort

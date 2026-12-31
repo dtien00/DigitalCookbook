@@ -52,20 +52,26 @@ const profile = (u) => ({
     notify_on_new_recipe: true,
 })
 
-const recipe = (id, author, title, extra = {}) => ({
-    id,
-    author_id: author.id,
-    title,
-    description: `${title}, from the smoke-test fixtures.`,
-    servings: 4,
-    is_public: true,
-    image_url: null,
-    tags: [],
-    allergens: [],
-    dietary: [],
-    created_at: '2026-11-01T12:00:00Z',
-    ...extra,
-})
+// published_at (migration 029) defaults to created_at, as the migration's
+// backfill set it for every recipe that existed before drafts. Pass
+// `published_at: null` for a draft.
+const recipe = (id, author, title, extra = {}) => {
+    const row = {
+        id,
+        author_id: author.id,
+        title,
+        description: `${title}, from the smoke-test fixtures.`,
+        servings: 4,
+        is_public: true,
+        image_url: null,
+        tags: [],
+        allergens: [],
+        dietary: [],
+        created_at: '2026-11-01T12:00:00Z',
+        ...extra,
+    }
+    return { published_at: row.created_at, ...row }
+}
 
 export const RECIPES = {
     soup: recipe('10000000-0000-4000-8000-000000000001', USERS.ada, 'Leek and Potato Soup', {
@@ -83,6 +89,15 @@ export const RECIPES = {
         created_at: '2026-11-01T12:00:00Z',
     }),
 }
+
+// Stage 23b — one of Ada's drafts, with an ingredient and a timed step so it
+// can be test-cooked. Not in seedTables(): only the drafts spec adds it (see
+// draftTables below), so every other spec runs on exactly the data it did.
+export const DRAFT = recipe('10000000-0000-4000-8000-0000000000d1', USERS.ada, 'Slow-Cooker Chili', {
+    tags: ['stew'],
+    created_at: '2026-11-05T12:00:00Z',
+    published_at: null,
+})
 
 const ingredient = (recipeId, order, name, quantity, unit, section = null) => ({
     id: `${recipeId.slice(0, 30)}${String(order).padStart(6, '0')}`,
@@ -142,6 +157,19 @@ export function seedTables() {
     })
 }
 
+// The draft above plus its rows, for a spec to push into the stub's tables.
+export function draftTables() {
+    const d = DRAFT.id
+    return structuredClone({
+        recipes: [DRAFT],
+        ingredients: [ingredient(d, 0, 'Kidney beans', 400, 'g')],
+        steps: [
+            step(d, 1, 'Brown the onions and spices.'),
+            step(d, 2, 'Add the beans and slow-cook.', 1800),
+        ],
+    })
+}
+
 // `count` public recipes by Ben, all older than every fixture recipe so the
 // fixtures stay on the grid's first page. For the specs that need more than
 // one 20-recipe page.
@@ -160,6 +188,7 @@ export function fillerRecipes(count) {
             allergens: [],
             dietary: [],
             created_at: new Date(Date.UTC(2026, 0, 1, 0, 59 - i)).toISOString(),
+            published_at: new Date(Date.UTC(2026, 0, 1, 0, 59 - i)).toISOString(),
         }
     })
 }

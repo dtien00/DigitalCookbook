@@ -379,9 +379,14 @@ function App() {
         isAdmin,
     }
 
-    const handleCreateComplete = () => {
-        navigate('/')
-        refreshRecipes()
+    // The recipe editor calls this when it's done (EditRecipeRoute reaches it
+    // as onRecipeSaved). A saved draft lands on the Profile's Drafts tab
+    // (Stage 23b). The grid reloads unless the editor says nothing on it
+    // changed (saving or leaving a draft, a batch that published nothing):
+    // a reload puts it back on page one.
+    const handleCreateComplete = ({ toDrafts = false, refreshGrid = true } = {}) => {
+        navigate(toDrafts ? '/profile?tab=drafts' : '/')
+        if (refreshGrid) refreshRecipes()
     }
 
     // What the recipe and edit pages read with useAppServices()
