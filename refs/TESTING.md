@@ -1051,7 +1051,7 @@ Requires an admin account with a verified TOTP factor. "AAL1 session" = sign in 
 
 ## Automated tests (Vitest)
 
-Pure logic in `src/lib/` is unit-tested with Vitest — no browser, no Supabase, no mocks. Run the suite with:
+Logic in `src/lib/` is unit-tested with Vitest — no browser, no Supabase, no mocks (the one impure module, `authRedirect`, gets stubbed globals instead). Run the suite with:
 
 ```bash
 npm test
