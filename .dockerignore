@@ -20,5 +20,9 @@ coverage
 # Local-only material that has no place in an image.
 print_tests
 supabase_migration
+e2e
+dist-e2e
+test-results
+playwright-report
 *.md
 !README.md

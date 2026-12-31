@@ -2,7 +2,8 @@
 
 > **Status:** ✅ **Implemented** (PR #75). The repo now ships
 > [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) — lint, unit tests, and a production build,
-> plus a separate Docker image-build job, on every push to `main` and every pull request. The design
+> plus a separate Docker image-build job and (since Stage 20 §3.2) a Playwright smoke job (§3.4), on
+> every push to `main` and every pull request. The design
 > discussion below is kept as the rationale. **As shipped:** the CI lint step gates on **errors**
 > (`npx eslint . --ext js,jsx`); the stricter `npm run lint` (`--max-warnings 0`) is the local gate
 > (now also clean, after the intentional `react-hooks/exhaustive-deps` sites were annotated). Deploy
@@ -173,6 +174,40 @@ jobs:
 
 Only add this once the Dockerfile exists and you actually have a downstream consumer for the image.
 
+### 3.4 E2E smoke job — *shipped (Stage 20 §3.2)*
+
+The `e2e` job runs the Playwright smoke suite ([TESTING.md → End-to-end smoke suite](./TESTING.md))
+in parallel with `verify` and `docker`:
+
+```yaml
+  e2e:
+    name: E2E smoke (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - if: ${{ failure() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+```
+
+**No secrets, by design.** The suite builds the app with `VITE_SUPABASE_URL` pointed at a fake origin
+(`https://stub.supabase.co`) and answers every Supabase call from in-memory tables via `page.route`,
+so it needs no repository secrets and works the same on fork PRs. A test that hit the real project
+would write to the one database production also uses; the stub makes that impossible rather than
+merely discouraged. In CI the run gets one retry, a GitHub-annotations reporter, and an HTML report
+(with traces for failures) uploaded as the `playwright-report` artifact when the job fails.
+
 ---
 
 ## 4. Integration checklist (phased)
@@ -186,6 +221,7 @@ Only add this once the Dockerfile exists and you actually have a downstream cons
       paste-and-run process is causing real pain.
 - [ ] (Optional) Add the GHCR image job (§3.3) once [Docker](./DOCKER.md) lands and there's a
       consumer for the image.
+- [x] Add the Playwright smoke job (§3.4) — hermetic, so no secrets. *(Stage 20 §3.2.)*
 - [ ] Leave Vercel deploy as-is — CI gates, Vercel ships.
 
 **Effort:** ~half a day for the core gate + branch protection. The optional jobs are incremental.
