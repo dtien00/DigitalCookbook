@@ -657,11 +657,14 @@ function DraftsTab({ drafts, loading, onOpen, onContinue, onDelete }) {
                                     {describeDraftAge(draft.created_at)} · {draft.is_public === false ? 'Private' : 'Public'} once published
                                 </p>
                             </div>
-                            <div className="flex items-center gap-2 flex-shrink-0">
+                            {/* Below sm the tab ribbons leave this panel narrow (about
+                                120px on a 360px phone), so the buttons get their own line
+                                and share it, wrapping instead of running past the row. */}
+                            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto sm:flex-shrink-0">
                                 <button
                                     type="button"
                                     onClick={() => onContinue(draft)}
-                                    className="min-h-11 sm:min-h-0 px-3 py-1.5 bg-rust hover:bg-rust-dark text-paper text-sm font-semibold rounded-md transition-colors"
+                                    className="flex-auto sm:flex-none min-h-11 sm:min-h-0 px-3 py-1.5 bg-rust hover:bg-rust-dark text-paper text-sm font-semibold rounded-md transition-colors"
                                 >
                                     Continue
                                 </button>
@@ -669,7 +672,7 @@ function DraftsTab({ drafts, loading, onOpen, onContinue, onDelete }) {
                                     type="button"
                                     onClick={() => onDelete(draft)}
                                     aria-label={`Delete draft: ${draftTitle(draft)}`}
-                                    className="min-h-11 sm:min-h-0 px-3 py-1.5 text-rose-dark hover:bg-rose/10 text-sm font-medium rounded-md transition-colors"
+                                    className="flex-auto sm:flex-none min-h-11 sm:min-h-0 px-3 py-1.5 text-rose-dark hover:bg-rose/10 text-sm font-medium rounded-md transition-colors"
                                 >
                                     Delete
                                 </button>

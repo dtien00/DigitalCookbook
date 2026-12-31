@@ -1140,7 +1140,7 @@ Requires an admin account with a verified TOTP factor. "AAL1 session" = sign in 
 
 **Phone (≤640px)**
 - [ ] **Editor buttons** — on `/new` the action row is Cancel and Save draft side by side, with Save Recipe full width below; no label breaks onto two lines.
-- [ ] **Drafts tab** — each row's Continue and Delete are full-height tap targets, and a long title wraps instead of overflowing.
+- [ ] **Drafts tab** — each row's Continue and Delete are full-height tap targets and stay inside the row, even on a 360px-wide phone, and a long title wraps instead of overflowing.
 
 ---
 
@@ -1169,7 +1169,7 @@ npm run test:e2e
 
 **Hermetic by design.** [playwright.config.js](../playwright.config.js) builds the app into `dist-e2e/` with `VITE_SUPABASE_URL=https://stub.supabase.co`, serves it with `vite preview` on port 4180, and every test installs [e2e/support/supabaseStub.js](../e2e/support/supabaseStub.js) before the page loads. The stub answers PostgREST, Auth and Storage from in-memory tables seeded by [e2e/support/fixtures.js](../e2e/support/fixtures.js) (three accounts, one of them an admin with an authenticator app set up, and three recipes; a fresh copy per test), and aborts any other off-origin request. So there are no secrets in CI, no network, and nothing can touch the shared Supabase project, which matters because there is only one database (see "Environments" above). The suite never reuses a running server: a `npm run preview` left open serves a build pointed at the real project.
 
-**What it covers** (35 specs, run on both projects: 70 runs in about a minute, build included):
+**What it covers** (36 specs, run on both projects: 72 runs in about a minute, build included):
 
 | Spec | Journey |
 |---|---|
@@ -1183,7 +1183,7 @@ npm run test:e2e
 | `shopping` | Add a recipe's ingredients to the shopping list, remove the recipe, then Undo |
 | `bookmarks` | Bookmark a recipe from its page, and it's on My Bookmarks |
 | `toggles` | A bookmark, a like and a follow, each tapped while the stub holds the first load of your own bookmarks, likes or follows open, stay tapped once that load answers |
-| `drafts` | Save draft is off on an empty form, keeps a title-only recipe off the grid and lands on the Drafts tab; `/new` points to drafts in progress; a draft's page keeps cooking mode, the timers, PDF and the meal plan but has no like, bookmark, share, cookbook, comments or rails, and Back returns to the tab; Continue opens **Edit Draft** and Save Recipe publishes it to the top of the grid; Delete removes it from the tab |
+| `drafts` | Save draft is off on an empty form, keeps a title-only recipe off the grid and lands on the Drafts tab; `/new` points to drafts in progress; a draft's page keeps cooking mode, the timers, PDF and the meal plan but has no like, bookmark, share, cookbook, comments or rails, and Back returns to the tab; Continue opens **Edit Draft** and Save Recipe publishes it to the top of the grid; on a 360px phone a draft's buttons stay inside its row; Delete removes it from the tab |
 
 **It has caught real bugs**, each fixed with the spec that pins it (all under ROADMAP, "Ad-hoc polish"):
 

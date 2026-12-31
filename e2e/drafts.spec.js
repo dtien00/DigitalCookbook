@@ -101,6 +101,25 @@ test('Continue opens a draft in the editor, and Save Recipe publishes it', async
     expect(stub.tables.steps.filter(s => s.recipe_id === DRAFT.id)).toHaveLength(2)
 })
 
+test("on a narrow phone a draft's buttons stay inside its row", async ({ page, stub }) => {
+    addDraft(stub)
+    // Below sm the profile's tab ribbons keep their width, so the Drafts
+    // panel is only about 120px wide here.
+    await page.setViewportSize({ width: 360, height: 760 })
+    await page.goto('/profile?tab=drafts')
+    const row = draftsPanel(page).getByRole('listitem')
+    const [box, cont, del] = await Promise.all([
+        row.boundingBox(),
+        row.getByRole('button', { name: 'Continue' }).boundingBox(),
+        row.getByRole('button', { name: `Delete draft: ${DRAFT.title}` }).boundingBox(),
+    ])
+    for (const button of [cont, del]) {
+        expect(button.x).toBeGreaterThanOrEqual(box.x)
+        expect(button.x + button.width).toBeLessThanOrEqual(box.x + box.width)
+        expect(button.height).toBeGreaterThanOrEqual(44)
+    }
+})
+
 test('a draft is deleted from the Drafts tab', async ({ page, stub }) => {
     addDraft(stub)
     await page.goto('/profile?tab=drafts')
