@@ -50,10 +50,13 @@ export default function Profile({
     useEffect(() => {
         getProfile()
         getUserRecipes()
-        // Re-fetch on session change only; the two loaders are recreated each
-        // render and are not meaningful dependencies here.
+        // Re-fetch when the signed-in user changes only; the two loaders are
+        // recreated each render and are not meaningful dependencies here.
+        // Not on every new session object: supabase-js hands one out on each
+        // token refresh and each return to the tab, and reloading then wiped
+        // whatever you had typed into the form below.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [session])
+    }, [session?.user?.id])
 
     useEffect(() => {
         const el = leftContentRef.current

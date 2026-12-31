@@ -5,12 +5,13 @@
 //
 // It is deliberately small: a PostgREST subset (eq / neq / in / is / gt(e) /
 // lt(e) / ilike / cs filters, order, offset+limit, count=exact, single) over
-// in-memory tables, enough Auth (password sign-in, user, logout, refresh) for
-// a session, and a 1×1 PNG for any Storage object. `or=` filters are not
-// evaluated (they only narrow search results, which no smoke spec relies on).
+// in-memory tables, enough Auth (password sign-in, user, logout, refresh, and
+// a TOTP challenge and verify) for a session, and a 1×1 PNG for any Storage
+// object. `or=` filters are not evaluated (they only narrow search results,
+// which no smoke spec relies on).
 // Anything else off-origin is aborted, so a test can never reach a third party.
 
-import { seedTables } from './fixtures.js'
+import { seedTables, TOTP_CODE } from './fixtures.js'
 
 export const STUB_ORIGIN = 'https://stub.supabase.co'
 // supabase-js names its storage key after the URL's first hostname label.
@@ -25,7 +26,7 @@ const b64url = (obj) => Buffer.from(JSON.stringify(obj)).toString('base64url')
 
 // An unsigned JWT is fine: supabase-js decodes the payload (aal, exp, sub) but
 // never verifies the signature client-side.
-function accessToken(user, now) {
+function accessToken(user, now, aal) {
     const iat = Math.floor(now / 1000)
     return [
         b64url({ alg: 'HS256', typ: 'JWT' }),
@@ -34,8 +35,11 @@ function accessToken(user, now) {
             email: user.email,
             role: 'authenticated',
             aud: 'authenticated',
-            aal: 'aal1',
-            amr: [{ method: 'password', timestamp: iat }],
+            aal,
+            amr: [
+                { method: 'password', timestamp: iat },
+                ...(aal === 'aal2' ? [{ method: 'totp', timestamp: iat }] : []),
+            ],
             session_id: `session-${user.id}`,
             iat,
             exp: iat + 24 * 3600,
@@ -54,15 +58,15 @@ export function authUser(user) {
         app_metadata: { provider: 'email', providers: ['email'] },
         user_metadata: { username: user.username },
         identities: [],
-        factors: [],
+        factors: user.factors ?? [],
         created_at: '2026-01-01T00:00:00Z',
         updated_at: '2026-01-01T00:00:00Z',
     }
 }
 
-export function makeSession(user, now = Date.now()) {
+export function makeSession(user, now = Date.now(), aal = 'aal1') {
     return {
-        access_token: accessToken(user, now),
+        access_token: accessToken(user, now, aal),
         token_type: 'bearer',
         expires_in: 24 * 3600,
         expires_at: Math.floor(now / 1000) + 24 * 3600,
@@ -194,6 +198,17 @@ export class SupabaseStub {
         this.delays.set(`${method} ${table}`, ms)
     }
 
+    // The `offset` of every home-grid page requested so far, in order (page
+    // one is 0). Grid pages are the recipes_with_counts reads that embed
+    // ingredients; useLikes' count lookups read the same view without them.
+    gridPageOffsets() {
+        return this.requests
+            .filter(r => r.method === 'GET' && r.path === '/rest/v1/recipes_with_counts')
+            .map(r => new URLSearchParams(r.search))
+            .filter(query => (query.get('select') || '').includes('ingredients'))
+            .map(query => Number(query.get('offset') || 0))
+    }
+
     table(name) {
         if (!this.tables[name]) this.tables[name] = []
         return this.tables[name]
@@ -321,6 +336,19 @@ export class SupabaseStub {
             return user ? this.json(route, 200, authUser(user)) : this.json(route, 401, { message: 'not signed in' })
         }
         if (path === '/logout') return route.fulfill({ status: 204, headers: this.cors() })
+        // TOTP: a challenge always opens, and verifying it with TOTP_CODE hands
+        // back the same user's session at aal2, as GoTrue does.
+        const factor = path.match(/^\/factors\/([^/]+)\/(challenge|verify)$/)
+        if (factor && request.method() === 'POST') {
+            const user = this.userFromBearer(request)
+            if (!user?.factors?.some(f => f.id === factor[1])) return this.json(route, 404, { message: 'factor not found' })
+            if (factor[2] === 'challenge') {
+                return this.json(route, 200, { id: `challenge-${factor[1]}`, type: 'totp', expires_at: Math.floor(Date.now() / 1000) + 300 })
+            }
+            const { code } = request.postDataJSON() || {}
+            if (code !== TOTP_CODE) return this.json(route, 422, { code: 'mfa_verification_failed', message: 'Invalid TOTP code entered' })
+            return this.json(route, 200, makeSession(user, Date.now(), 'aal2'))
+        }
         if (path === '/factors' || path.startsWith('/factors/')) return this.json(route, 200, [])
         return this.json(route, 200, {})
     }
