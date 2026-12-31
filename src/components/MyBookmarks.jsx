@@ -55,7 +55,7 @@ export default function MyBookmarks({
             }
         })()
         return () => { active = false }
-    }, [session.user.id])
+    }, [session.user.id, fetchCounts])
 
     // Hide cards the user unbookmarked while on this view. The fetched
     // list is the source of truth for *which* recipes; isFavorited gates

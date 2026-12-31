@@ -154,7 +154,7 @@ export default function FollowingPhonebook({
                 setRecipesLoading(false)
             })
         return () => { cancelled = true }
-    }, [selectedId])
+    }, [selectedId, seedCounts])
 
     const selectedAuthor = visibleAuthors.find(a => a.id === selectedId) || null
     const selectedDisplayName = selectedAuthor

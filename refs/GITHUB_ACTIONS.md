@@ -5,9 +5,15 @@
 > plus a separate Docker image-build job and (since Stage 20 §3.2) a Playwright smoke job (§3.4), on
 > every push to `main` and every pull request. The design
 > discussion below is kept as the rationale. **As shipped:** the CI lint step gates on **errors**
-> (`npx eslint . --ext js,jsx`); the stricter `npm run lint` (`--max-warnings 0`) is the local gate
+> (`npx eslint .`, ESLint 10 with [eslint.config.js](../eslint.config.js)); the stricter `npm run lint` (`--max-warnings 0`) is the local gate
 > (now also clean, after the intentional `react-hooks/exhaustive-deps` sites were annotated). Deploy
 > stays with Vercel — CI gates, Vercel ships.
+>
+> Since the Stage 20 toolchain refresh the jobs use `actions/checkout@v6`, `actions/setup-node@v7`
+> and `actions/upload-artifact@v7`. The v4s targeted GitHub's deprecated Node 20 runtime, and every
+> run warned about it. The app itself still builds and tests on Node 22, the oldest Node line that
+> both Vite 8 and Vitest 5 support. Node 22 reaches end of life on 30 April 2027, so move CI, the
+> Dockerfile and Vercel to a newer LTS line (24 or 26) together before then.
 >
 > Companion docs: [STACKS_EXPAND.md](./STACKS_EXPAND.md) (why), [DOCKER.md](./DOCKER.md)
 > (also implemented), [TERRAFORM.md](./TERRAFORM.md) (still a proposal).
@@ -45,7 +51,7 @@ value item in [STACKS_EXPAND.md](./STACKS_EXPAND.md).
 
 Right now the project already *has* the quality commands — they just aren't *enforced*:
 
-- `npm run lint` → `eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0`
+- `npm run lint` → `eslint . --report-unused-disable-directives --max-warnings 0` (it was `eslint . --ext js,jsx …` before the ESLint 10 flat config)
 - `npm run build` → `vite build`
 
 Nothing stops a lint error or a broken build from being merged except remembering to run them. CI
@@ -93,11 +99,11 @@ jobs:
   lint-and-build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - run: npm ci
@@ -156,13 +162,13 @@ jobs:
       contents: read
       packages: write          # required to push to GHCR
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
+      - uses: actions/checkout@v6
+      - uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           push: true
@@ -185,8 +191,8 @@ in parallel with `verify` and `docker`:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -194,7 +200,7 @@ in parallel with `verify` and `docker`:
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: playwright-report/

@@ -45,7 +45,7 @@ Actively developed. Twenty roadmap stages have shipped since the original scaffo
 
 ## Tech Stack
 
-- **Frontend:** [React 18](https://react.dev/) + [Vite 5](https://vitejs.dev/) SPA, [react-router v7](https://reactrouter.com/), [Tailwind CSS v4](https://tailwindcss.com/) with a custom rustic-paper palette ([refs/COSMETICS.md](./refs/COSMETICS.md)), [react-hot-toast](https://react-hot-toast.com/), [html2pdf.js](https://github.com/eKoopmans/html2pdf.js) (lazy-loaded)
+- **Frontend:** [React 18](https://react.dev/) + [Vite 8](https://vite.dev/) SPA, [react-router v7](https://reactrouter.com/), [Tailwind CSS v4](https://tailwindcss.com/) with a custom rustic-paper palette ([refs/COSMETICS.md](./refs/COSMETICS.md)), [react-hot-toast](https://react-hot-toast.com/), [html2pdf.js](https://github.com/eKoopmans/html2pdf.js) (lazy-loaded)
 - **Backend:** [Supabase](https://supabase.com/) — Postgres + Auth (incl. OAuth and TOTP MFA) + Storage, with row-level security as the single enforcement layer ([refs/DATABASE_DECISIONS.md](./refs/DATABASE_DECISIONS.md))
 - **Hosting:** Vercel (SPA rewrites via [vercel.json](./vercel.json), Edge Middleware in [middleware.js](./middleware.js) for link unfurls)
 - **Tests & CI:** [Vitest](https://vitest.dev/) unit suite; GitHub Actions runs lint, tests, a production build, and a Docker image build on every push and PR
@@ -54,7 +54,7 @@ Actively developed. Twenty roadmap stages have shipped since the original scaffo
 ## Getting Started
 
 ### Prerequisites
-- Node.js 18+
+- Node.js 22.12+ or 24+ (Vite 8 and Vitest 5 need it; check with `node --version`)
 - A Supabase project (free tier works)
 
 ### Setup
