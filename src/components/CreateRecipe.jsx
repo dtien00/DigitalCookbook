@@ -11,9 +11,20 @@ import { resizeImage } from '../lib/resizeImage'
 import UnitPickerSheet from './UnitPickerSheet'
 import StepDurationSheet from './StepDurationSheet'
 import { useIsPhone } from '../hooks/useIsPhone'
+import { useSpeechDictation } from '../hooks/useSpeechDictation'
+import { appendTranscript } from '../lib/dictation'
 import { isCommitEnter, isComposingKeyEvent } from '../lib/imeComposition'
 import DragHandleIcon from './DragHandleIcon'
 import ImportRecipeModal from './ImportRecipeModal'
+import {
+    snapshotKey,
+    buildSnapshot,
+    sameSnapshotContent,
+    normalizeSnapshot,
+    snapshotToForm,
+    describeSnapshotAge,
+    describePendingPhotos,
+} from '../lib/recipeFormSnapshot'
 
 // Column-order presets for an ingredient row. Purely a display concern — the
 // data keys never move, so the layout choice doesn't touch what gets saved.
@@ -45,6 +56,39 @@ const CHIP_ON_DIETARY = { backgroundColor: '#047857', color: '#fff', borderColor
 const CHIP_OFF = { backgroundColor: '#fff', color: '#4b5563', borderColor: '#d1d5db' }
 const CHIP_HINT = { color: '#6b7280', fontWeight: 400 }
 
+// Stage 23a — storage I/O for the crash backup (the pure serialize / validate
+// / restore logic is src/lib/recipeFormSnapshot.js). localStorage can throw —
+// Safari private mode, a full quota — and a backup is best-effort, so every
+// failure is swallowed rather than surfaced over the author's work.
+const BACKUP_DEBOUNCE_MS = 1000
+
+function readBackup(key) {
+    try {
+        const raw = localStorage.getItem(key)
+        return raw ? normalizeSnapshot(JSON.parse(raw)) : null
+    } catch {
+        return null
+    }
+}
+
+function writeBackup(key, snap) {
+    try {
+        localStorage.setItem(key, JSON.stringify(snap))
+    } catch {
+        // Not writable (private mode / quota): the form just isn't backed up.
+    }
+}
+
+function removeBackup(key) {
+    try {
+        localStorage.removeItem(key)
+    } catch {
+        // Nothing we can clear; a stale entry is dropped on its next read.
+    }
+}
+
+const stepPhotoUrl = (path) => supabase.storage.from('recipe-steps').getPublicUrl(path).data.publicUrl
+
 export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     const isEditMode = !!recipeToEdit
 
@@ -70,6 +114,13 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     const [unitSheetRow, setUnitSheetRow] = useState(null)
     // Step index whose timer sheet is open (null = closed).
     const [durationSheetStep, setDurationSheetStep] = useState(null)
+    // Per-step dictation — the mic in each step head. One session at a time,
+    // keyed by step index; see src/hooks/useSpeechDictation.js.
+    const dictation = useSpeechDictation()
+    // The screen-reader line for a dictation that landed ("Added to step 2.").
+    // The visible preview is aria-hidden, so assistive tech hears the start
+    // and the result rather than every interim word.
+    const [dictationStatus, setDictationStatus] = useState('')
     // Row index whose Qty field has focus, so its fraction chips show. Cleared
     // on a delay so a chip tap lands before the row unmounts them.
     const [qtyFocusRow, setQtyFocusRow] = useState(null)
@@ -78,6 +129,9 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     const inputRefs = useRef({})
     // Field key to focus on the next render (e.g. after Enter adds a new row).
     const pendingFocusRef = useRef(null)
+    // Set with pendingFocusRef when the caret should land at the end of the
+    // field — after freshly dictated words — not wherever focus() leaves it.
+    const pendingCaretEndRef = useRef(false)
     // Stage 15 item 1 — each step row carries optional photo state:
     //   photoFile    — File the user just picked (null if untouched)
     //   photoPreview — blob: URL for a new pick, OR public URL for an
@@ -101,6 +155,31 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     // banner; the no-* ones live-hide once their field fills (hybrid staleness).
     const [importWarnings, setImportWarnings] = useState([])
     const [skippedOpen, setSkippedOpen] = useState(false)
+
+    // Stage 23a — crash backup. While the form differs from its *baseline* (the
+    // pristine form on /new, the recipe as loaded in edit mode), a copy goes to
+    // localStorage ~1s after the last edit, and is flushed at once when the page
+    // hides or the editor unmounts. A refresh, back-swipe, logo tap, tab discard
+    // or error-boundary reload then offers it back. The key is user- and
+    // recipe-scoped (snapshotKey), so a shared device never hands one person
+    // another's half-recipe and edits to X never restore into Y.
+    const backupKey = userId ? snapshotKey(userId, recipeToEdit?.id) : null
+    // Edit mode has nothing to compare against until fetchExistingDetails has
+    // filled the rows and steps: no baseline, no writes, no banner before then.
+    const [detailsReady, setDetailsReady] = useState(!isEditMode)
+    // A backup found on open, offered by the restore banner. Never auto-applied.
+    // The ref mirrors it for the effects below, which must see a just-found
+    // offer in the same commit that found it.
+    const [restoreOffer, setRestoreOffer] = useState(null)
+    const restoreOfferRef = useRef(null)
+    const baselineRef = useRef(null)
+    // The newest snapshot not yet written ({ key, snap }), and its debounce timer.
+    const pendingBackup = useRef(null)
+    const backupTimer = useRef(null)
+    // Set just before the editor is left on purpose (saved, cancelled, batch
+    // finished): from then on nothing may be written back, or the unmount
+    // flush would resurrect the form that was just saved or thrown away.
+    const leavingRef = useRef(false)
 
     // Parse the comma-separated tag input into a clean, deduped, lowercase array.
     // Lowercase keeps "Vegan", "vegan", "VEGAN" from creating three buckets.
@@ -128,7 +207,11 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
         if (!pendingFocusRef.current) return
         const el = inputRefs.current[pendingFocusRef.current]
         pendingFocusRef.current = null
-        if (el) el.focus()
+        const caretToEnd = pendingCaretEndRef.current
+        pendingCaretEndRef.current = false
+        if (!el) return
+        el.focus()
+        if (caretToEnd) el.setSelectionRange(el.value.length, el.value.length)
     })
 
     const focusField = (index, field) => {
@@ -170,6 +253,9 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
                 .order('step_number', { ascending: true })
 
             if (stepData?.length > 0) {
+                // The rows are about to be replaced wholesale; a dictation
+                // started on the placeholder step must not land in step 1.
+                dictation.abort()
                 setSteps(stepData.map(s => ({
                     instruction: s.instruction,
                     step_number: s.step_number,
@@ -187,6 +273,9 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
             console.error('Error fetching details:', error)
         } finally {
             setLoading(false)
+            // Same batch as the setSteps above, so the render that sees this
+            // already holds the loaded rows and steps (the backup's baseline).
+            setDetailsReady(true)
         }
     }
 
@@ -357,6 +446,10 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     // leave those alone.
     const removeStep = (index) => {
         if (steps.length === 1) return
+        // A live dictation is keyed by index: removing its own step, or any
+        // step above it, would shift a late result into the wrong row. A step
+        // below it can go without interrupting.
+        if (dictation.activeKey !== null && index <= dictation.activeKey) dictation.abort()
         const preview = steps[index].photoPreview
         if (preview && preview.startsWith('blob:')) URL.revokeObjectURL(preview)
         setSteps(steps
@@ -464,11 +557,190 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
         setSteps(newSteps)
     }
 
+    // Land a finished dictation in its step. A functional update, because the
+    // words arrive asynchronously: closing over `steps` from the moment the mic
+    // was tapped would wipe out anything typed while it listened.
+    const commitDictation = (index, text) => {
+        setSteps(prev => prev.map((s, i) => (
+            i === index ? { ...s, instruction: appendTranscript(s.instruction, text) } : s
+        )))
+        setDictationStatus(`Added to step ${index + 1}.`)
+        // On desktop, put the caret after the new words so the author can carry
+        // straight on typing — unless they've already moved to another field.
+        // Never on a phone: focusing the textarea would raise the keyboard over
+        // the form (the same call as the sheets' autoFocusFilter/autoFocusType).
+        const active = document.activeElement
+        const waiting = !active || active === document.body || active.dataset?.dictateStep === String(index)
+        if (!isPhone && waiting) {
+            pendingFocusRef.current = `step:${index}`
+            pendingCaretEndRef.current = true
+        }
+    }
+
+    // The mic is a toggle: tap to listen, tap the listening mic to stop and
+    // keep what was heard. Tapping another step's mic starts over there and
+    // drops the first step's unfinished words.
+    const toggleDictation = (index) => {
+        if (dictation.activeKey === index) {
+            dictation.stop()
+            return
+        }
+        setDictationStatus('')
+        dictation.start(index, text => commitDictation(index, text))
+    }
+
     // Stage 19 Phase 2 — raw timer string per step; parsed to seconds on save.
     const handleStepDurationChange = (index, value) => {
         const newSteps = [...steps]
         newSteps[index] = { ...newSteps[index], durationInput: value }
         setSteps(newSteps)
+    }
+
+    // Stage 23a — the form as a backup snapshot (handlers only; the effects
+    // below build theirs from their own dependency values).
+    const currentSnapshot = () => buildSnapshot({
+        title, description, servings, isPublic, tagsInput, allergens, dietary,
+        ingredientLayout, rows, steps, imageFile, imagePreview,
+    })
+    const hasUnsavedChanges = () =>
+        !!baselineRef.current && !sameSnapshotContent(currentSnapshot(), baselineRef.current)
+
+    // Once the form is comparable (mount on /new, after fetchExistingDetails in
+    // edit mode), record the baseline and look for a backup to offer. A backup
+    // that can't be trusted, or that matches what's already on screen, is
+    // dropped rather than offered.
+    useEffect(() => {
+        if (!detailsReady || baselineRef.current) return
+        const baseline = buildSnapshot({
+            title, description, servings, isPublic, tagsInput, allergens, dietary,
+            ingredientLayout, rows, steps, imageFile, imagePreview,
+        })
+        baselineRef.current = baseline
+        if (!backupKey) return
+        const stored = readBackup(backupKey)
+        if (!stored || sameSnapshotContent(stored, baseline)) {
+            removeBackup(backupKey)
+            return
+        }
+        restoreOfferRef.current = stored
+        setRestoreOffer(stored)
+        // Runs once, when the form first becomes comparable: later edits must
+        // not move the baseline, so the form values are read but not deps.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [detailsReady, backupKey])
+
+    // Debounced write. Back at the baseline means nothing is worth keeping —
+    // unless an undecided offer is on screen, in which case storage goes back
+    // to holding that offer. Typing while the banner is up does back up the new
+    // work (it's what the author is doing now); the offer stays in memory until
+    // Restore or Discard.
+    useEffect(() => {
+        const baseline = baselineRef.current
+        if (!backupKey || !baseline || leavingRef.current) return
+        if (backupTimer.current) {
+            clearTimeout(backupTimer.current)
+            backupTimer.current = null
+        }
+        const snap = buildSnapshot({
+            title, description, servings, isPublic, tagsInput, allergens, dietary,
+            ingredientLayout, rows, steps, imageFile, imagePreview,
+        })
+        if (sameSnapshotContent(snap, baseline)) {
+            pendingBackup.current = null
+            if (restoreOfferRef.current) writeBackup(backupKey, restoreOfferRef.current)
+            else removeBackup(backupKey)
+            return
+        }
+        pendingBackup.current = { key: backupKey, snap }
+        backupTimer.current = setTimeout(() => {
+            backupTimer.current = null
+            const pending = pendingBackup.current
+            pendingBackup.current = null
+            if (pending) writeBackup(pending.key, pending.snap)
+        }, BACKUP_DEBOUNCE_MS)
+    }, [backupKey, detailsReady, restoreOffer, title, description, servings, isPublic, tagsInput,
+        allergens, dietary, ingredientLayout, rows, steps, imageFile, imagePreview])
+
+    // Write anything still pending the moment the page hides (a phone may
+    // discard a backgrounded tab — e.g. behind the camera picker — without
+    // another chance) and when the editor unmounts (logo tap, back-swipe).
+    useEffect(() => {
+        const flush = () => {
+            if (backupTimer.current) {
+                clearTimeout(backupTimer.current)
+                backupTimer.current = null
+            }
+            const pending = pendingBackup.current
+            pendingBackup.current = null
+            if (pending && !leavingRef.current) writeBackup(pending.key, pending.snap)
+        }
+        const onVisibilityChange = () => {
+            if (document.visibilityState === 'hidden') flush()
+        }
+        document.addEventListener('visibilitychange', onVisibilityChange)
+        window.addEventListener('pagehide', flush)
+        return () => {
+            document.removeEventListener('visibilitychange', onVisibilityChange)
+            window.removeEventListener('pagehide', flush)
+            flush()
+        }
+    }, [])
+
+    // Forget what's pending. Called before anything that ends the edit on
+    // purpose (save, a confirmed Cancel, Discard), so the unmount flush has
+    // nothing left to write back.
+    const cancelPendingBackup = () => {
+        if (backupTimer.current) {
+            clearTimeout(backupTimer.current)
+            backupTimer.current = null
+        }
+        pendingBackup.current = null
+    }
+
+    const restoreBackup = () => {
+        const snap = restoreOfferRef.current
+        if (!snap) return
+        if (hasUnsavedChanges() && !window.confirm(`Replace what you've entered with the backup from ${describeSnapshotAge(snap.savedAt)}?`)) return
+        const form = snapshotToForm(snap, { photoUrl: stepPhotoUrl })
+        setTitle(form.title)
+        setDescription(form.description)
+        setServings(form.servings)
+        setIsPublic(form.isPublic)
+        setTagsInput(form.tagsInput)
+        setAllergens(form.allergens)
+        setDietary(form.dietary)
+        setIngredientLayout(form.ingredientLayout)
+        setRows(form.rows)
+        setSteps(form.steps)
+        setImageFile(null)
+        // A cover that was a pending pick comes back as null: show what Save
+        // would keep instead — the recipe's stored cover, if it has one.
+        setImagePreview(form.imagePreview ?? (snap.pendingCover ? (recipeToEdit?.image_url || null) : null))
+        restoreOfferRef.current = null
+        setRestoreOffer(null)
+        toast.success('Unsaved changes restored.')
+        const photoNote = describePendingPhotos(snap)
+        if (photoNote) toast(photoNote, { duration: 8000 })
+    }
+
+    const discardRestoreOffer = () => {
+        restoreOfferRef.current = null
+        setRestoreOffer(null)   // the write effect re-runs: clears storage, or backs up current work
+    }
+
+    // Cancel on a changed form asks first — one stray tap would otherwise lose
+    // the form *and* its backup. An offer the author never answered survives.
+    const handleCancel = () => {
+        if (hasUnsavedChanges() && !window.confirm(isEditMode
+            ? 'Discard your unsaved changes to this recipe?'
+            : 'Discard this recipe? What you\'ve entered so far will be lost.')) return
+        leavingRef.current = true
+        cancelPendingBackup()
+        if (backupKey) {
+            if (restoreOfferRef.current) writeBackup(backupKey, restoreOfferRef.current)
+            else removeBackup(backupKey)
+        }
+        onComplete()
     }
 
     // Stage 22 — anything already typed anywhere in the form. Gates the
@@ -492,6 +764,8 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     // item's pick must not bleed into the next. Flips to private: republishing
     // someone else's prose should be an explicit choice, not a default.
     const applyRecipe = (recipe, warnings = []) => {
+        // Every step is about to be replaced; drop any dictation in flight.
+        dictation.abort()
         setTitle(recipe.title)
         setDescription(recipe.description)
         setServings(recipe.servings || 1)
@@ -570,6 +844,11 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
         if (!advanceBatch()) {
             const saved = batchSaved
             clearBatch()
+            // Skipping the last item ends the edit: the skipped recipe was
+            // deliberately not saved, so it isn't kept either.
+            leavingRef.current = true
+            cancelPendingBackup()
+            if (backupKey) removeBackup(backupKey)
             toast.success(`Batch import done — ${saved} recipe${saved === 1 ? '' : 's'} saved.`)
             onComplete()
         }
@@ -583,6 +862,10 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
 
     const handleSubmit = async (e) => {
         e.preventDefault()
+        // Save what's in the fields now. Words still being recognized would
+        // arrive after the steps below were read, so drop them rather than
+        // let them land in a form that has already been saved.
+        dictation.abort()
         setLoading(true)
 
         try {
@@ -735,6 +1018,14 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
 
             toast.success(isEditMode ? 'Recipe updated successfully!' : 'Recipe created successfully!')
 
+            // Saved: the backup has done its job (a batch's next item starts
+            // its own once it differs from the pristine form). A failed save
+            // throws above and keeps it.
+            cancelPendingBackup()
+            restoreOfferRef.current = null
+            setRestoreOffer(null)
+            if (backupKey) removeBackup(backupKey)
+
             // Batch mode: stay on the form and load the next queued recipe
             // instead of navigating away. onComplete (→ home) fires only once
             // the queue is drained. A failed save throws above, so it never
@@ -745,9 +1036,11 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
                 if (!advanceBatch()) {
                     clearBatch()
                     toast.success(`Batch import complete — ${saved} recipe${saved === 1 ? '' : 's'} saved.`)
+                    leavingRef.current = true
                     onComplete()
                 }
             } else {
+                leavingRef.current = true
                 onComplete()
             }
         } catch (error) {
@@ -780,6 +1073,34 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
     return (
         <div className="create-recipe-container">
             <div className="form-card">
+                {restoreOffer && (
+                    <div className="mb-4 rounded-md border border-sky-200 bg-sky-50 px-4 py-3 text-sm" role="region" aria-label="Unsaved changes">
+                        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                            <span className="text-sky-900 font-medium min-w-0">
+                                Unsaved changes from {describeSnapshotAge(restoreOffer.savedAt)} on this device
+                            </span>
+                            <div className="flex items-center gap-2 flex-shrink-0">
+                                <button
+                                    type="button"
+                                    onClick={restoreBackup}
+                                    className="min-h-11 sm:min-h-0 px-3 py-1.5 bg-sky-700 hover:bg-sky-800 text-white font-medium rounded-md transition-colors"
+                                >
+                                    Restore
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={discardRestoreOffer}
+                                    className="min-h-11 sm:min-h-0 px-3 py-1.5 bg-white border border-sky-200 hover:bg-sky-100 text-sky-800 rounded-md transition-colors"
+                                >
+                                    Discard
+                                </button>
+                            </div>
+                        </div>
+                        {describePendingPhotos(restoreOffer) && (
+                            <p className="mt-1.5 text-sky-800">{describePendingPhotos(restoreOffer)}</p>
+                        )}
+                    </div>
+                )}
                 {batchTotal > 0 && (
                     <div className="mb-4 flex items-center justify-between gap-3 rounded-md border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm">
                         <span className="text-indigo-900 font-medium min-w-0">
@@ -1141,22 +1462,61 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
 
                     <section className="form-section">
                         <h3>Steps</h3>
+                        {/* Dictation's screen-reader channel: when listening starts
+                            and where the words landed, not every interim word
+                            (the visible preview is aria-hidden). */}
+                        <p className="sr-only" role="status">
+                            {dictation.activeKey !== null ? `Listening for step ${dictation.activeKey + 1}.` : dictationStatus}
+                        </p>
                         {steps.map((step, index) => (
                             <div key={index} className="form-group">
                                 <div className="step-head">
                                     <label>Step {index + 1}</label>
-                                    {steps.length > 1 && (
-                                        <button
-                                            type="button"
-                                            onClick={() => removeStep(index)}
-                                            className="ingredient-remove"
-                                            aria-label={`Remove step ${index + 1}`}
-                                            title="Remove this step"
-                                        >
-                                            ×
-                                        </button>
-                                    )}
+                                    {/* Mic, then remove. Wrapped because .step-head
+                                        spaces its children apart — a third child
+                                        would float the mic mid-row. The mic skips
+                                        the remove button's one-step rule: dictating
+                                        the only step is the normal case. */}
+                                    <div className="step-head-actions">
+                                        {dictation.supported && (
+                                            <button
+                                                type="button"
+                                                onClick={() => toggleDictation(index)}
+                                                className={dictation.activeKey === index
+                                                    ? 'step-dictate is-listening motion-safe:animate-pulse'
+                                                    : 'step-dictate'}
+                                                data-dictate-step={index}
+                                                aria-pressed={dictation.activeKey === index}
+                                                aria-label={`Dictate step ${index + 1}`}
+                                                title={dictation.activeKey === index
+                                                    ? 'Listening — tap to stop and keep what was heard'
+                                                    : 'Dictate this step. Your browser’s speech service (Google’s in Chrome, Apple’s in Safari) turns what you say into text.'}
+                                            >
+                                                <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                    <rect x="9" y="2" width="6" height="12" rx="3" />
+                                                    <path d="M5 10v1a7 7 0 0 0 14 0v-1" />
+                                                    <path d="M12 18v4" />
+                                                </svg>
+                                            </button>
+                                        )}
+                                        {steps.length > 1 && (
+                                            <button
+                                                type="button"
+                                                onClick={() => removeStep(index)}
+                                                className="ingredient-remove"
+                                                aria-label={`Remove step ${index + 1}`}
+                                                title="Remove this step"
+                                            >
+                                                ×
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
+                                {dictation.activeKey === index && (
+                                    <p className="step-dictation-preview" aria-hidden="true">
+                                        Listening…{dictation.interim ? ` “${dictation.interim}”` : ''}
+                                    </p>
+                                )}
                                 <textarea
                                     value={step.instruction}
                                     ref={el => { inputRefs.current[`step:${index}`] = el }}
@@ -1244,7 +1604,7 @@ export default function CreateRecipe({ onComplete, userId, recipeToEdit }) {
                     </section>
 
                     <div className="form-actions">
-                        <button type="button" onClick={onComplete} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium rounded-md transition-colors">Cancel</button>
+                        <button type="button" onClick={handleCancel} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 font-medium rounded-md transition-colors">Cancel</button>
                         <button type="submit" disabled={loading} className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
                             {loading
                                 ? (isEditMode ? 'Updating...' : 'Creating...')

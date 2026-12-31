@@ -762,6 +762,53 @@ Run through this after any change to the recipe grid, card layout, or hover beha
 
 ---
 
+## Step dictation checklist (per-step mic)
+
+> Verifies the mic in each step head of [CreateRecipe.jsx](../src/components/CreateRecipe.jsx) — [useSpeechDictation.js](../src/hooks/useSpeechDictation.js), rules in [dictation.js](../src/lib/dictation.js) (unit-tested). Client-only; no migration. **Needs HTTPS:** test phones on the Vercel preview or the tunnel — over the LAN-IP dev server (`http://192.168…`) the mic is correctly absent. Only real speech exercises the engines: the flow and error paths below were first verified in the in-app browser against a scripted recognizer, not a microphone, so the browser matrix is the part still to walk.
+
+**Browsers**
+- [ ] **Chrome desktop** — a mic on every step; the first tap asks for microphone permission; say a sentence and pause → the words land in that step
+- [ ] **Android Chrome** — the same (the recognizer may beep at start and stop — that's the OS)
+- [ ] **iOS Safari** (Siri/Dictation on) — the same. Also watch whether it stops by itself after a pause; if it keeps listening, tapping the mic must still end it within ~2 s and keep the words
+- [ ] **iOS Safari, Siri & Dictation off** — first tap → "…needs Siri or Dictation turned on." and every mic disappears until reload
+- [ ] **Firefox** — no mic anywhere; step heads look exactly as before
+- [ ] **Brave** — a mic shows; the first tap → "Voice input isn't available in this browser." and every mic disappears until reload
+- [ ] **Opera** — a mic shows, but Opera's recognizer never answers (no words, no error). Talk, then tap to stop → "Didn't catch anything…"; once more → "Voice input isn't returning any words in this browser…" and every mic disappears until reload
+- [ ] **Chrome / Firefox on iOS** — whatever WebKit exposes decides: a working mic or none, never one that fails on every tap
+
+**Flow**
+- [ ] **Empty step** — dictate "preheat the oven" → `Preheat the oven` (capitalised, no period added)
+- [ ] **Appends, never replaces** — on `Preheat the oven`, dictate "to 350 degrees" → `Preheat the oven to 350 degrees` (one space, no new capital)
+- [ ] **New sentence** — end the step with `.`, dictate again → the new words start with a capital
+- [ ] **Preview** — while listening, `Listening… “…”` shows under the step head in rose italic; the textarea doesn't change until the words are final
+- [ ] **Tap to stop** — tap the listening mic mid-sentence → what was heard so far lands; the mic returns to rest
+- [ ] **Quick stop** — tap the mic and tap it again within 3 s without speaking → no message, nothing changes (a change of mind isn't a failed try, so it never counts toward hiding the mic)
+- [ ] **Typing while listening** — type into the same step while it listens → the typing survives, and the dictated words land after it
+- [ ] **Caret (desktop)** — after words land, the caret sits at the end of the step — unless you'd already clicked into another field, which keeps focus
+- [ ] **No keyboard (phone)** — after words land on a phone, the keyboard does *not* pop up
+- [ ] **One at a time** — while step 1 listens, tap step 2's mic → step 1's unfinished words are dropped and step 2 listens
+- [ ] **Single step** — a one-step recipe shows the mic alone at the right (no `×`), and dictation works
+
+**Interruptions**
+- [ ] **Remove a step above the listening one** (or the listening one itself) — the session stops and nothing lands anywhere
+- [ ] **Remove a step below it** — listening carries on and the words land in the right step
+- [ ] **Save while listening** — the save uses what's in the fields; the in-flight words are dropped, not added afterwards
+- [ ] **Import / batch advance while listening** — the incoming recipe loads clean, with nothing dictated into it
+- [ ] **Cancel or navigate away while listening** — the browser's recording indicator goes away
+
+**Errors**
+- [ ] **Permission denied** — block the microphone in site settings, tap → "Microphone access is blocked…"; the mic stays, and a second tap replaces the toast rather than stacking another
+- [ ] **Silence** — tap and say nothing → "Didn't catch anything…"; the mic stays
+- [ ] **Offline (Chrome)** — go offline, tap → "Voice input needs an internet connection."; the mic stays and works again once back online
+
+**Layout & access**
+- [ ] **Desktop** — the mic (38×30) sits 8px left of the `×`, both right-aligned on the "Step N" row; hover warms the mic to rust and the `×` to pink
+- [ ] **Phone (375px)** — both buttons 44×44, 8px apart, no sideways scroll
+- [ ] **Reduced motion** — with the OS setting on, the listening mic is filled rust but doesn't pulse
+- [ ] **Screen reader** — starting announces "Listening for step N."; finishing announces "Added to step N." — not every interim word
+
+---
+
 ## Ingredient sections checklist (Stage 21)
 
 > Verifies "For the sauce" / "For the dough" grouping across the editor, RecipeDetail, CookingMode, and print/PDF. **Requires migration 024 applied** (`supabase_migration_024_ingredient_sections.sql` — Dashboard → SQL Editor); until then saves fail with a missing-column error. Use any test account; author a recipe with an unsectioned lead ingredient, then two sections of 2–3 ingredients each.
@@ -1020,15 +1067,44 @@ Requires an admin account with a verified TOTP factor. "AAL1 session" = sign in 
 
 ---
 
+## Crash backup checklist (Stage 23a)
+
+> Verifies CreateRecipe's on-device backup ([recipeFormSnapshot.js](../src/lib/recipeFormSnapshot.js) + the wiring in [CreateRecipe.jsx](../src/components/CreateRecipe.jsx)). Client-only, with no migration. Use any test account. The key is `cookbook.recipeEdit:<userId>:new` on `/new` and `…:<recipeId>` in edit mode (DevTools → Application → Local Storage). "Wait a second" means the ~1s debounce.
+
+**Create (`/new`)**
+- [ ] **Refresh** — type a title, two ingredients and a step, wait a second, then refresh. The banner reads *"Unsaved changes from less than a minute ago on this device"* and the form is still **blank** (no auto-restore). **Restore** brings back every field, including sections, notes, timers, tags, allergen/dietary chips, servings, the visibility toggle and the column layout.
+- [ ] **Discard** — refresh again and tap **Discard**. The banner goes, the form stays blank, and the key is gone.
+- [ ] **Back-swipe / logo tap inside the debounce** — type a word and *immediately* tap the logo (or swipe back). Return to `/new`: the banner offers that word (the unmount flush, not the timer, saved it).
+- [ ] **Phone: photo-picker tab discard** (Android Chrome is the likeliest to discard) — on a long form, tap the cover or a step photo picker, open the camera and take a while, or open several heavy apps until the tab reloads on return. The banner offers the form, and its second line names the photos to re-attach (*"Re-attach the cover photo and the photo for step 2 …"*). Photos aren't restored, so re-pick them.
+- [ ] **Error-boundary reload** — force a render crash (e.g. throw from a component in dev) after typing, then tap **Reload the page** on the error card. The banner offers the form.
+- [ ] **Cancel** — on a changed form, **Cancel** asks *"Discard this recipe? …"*. Dismiss: you stay, and nothing changes. Accept: you leave, and the key is gone. On a pristine form, Cancel leaves without asking.
+- [ ] **Save clears it** — Save a recipe. The key is gone, and opening `/new` shows no banner.
+- [ ] **Typing with the banner open** — with a backup waiting, ignore the banner and type a different title. After a second the key holds the *new* title, and the banner is still there. **Restore** now asks *"Replace what you've entered with the backup from …?"* first.
+- [ ] **Batch import** — mid-batch, refresh. The banner offers the item you were reviewing (the queue itself isn't backed up, by design). Finishing a batch, by saving or skipping the last item, leaves no key behind.
+
+**Edit (`/recipe/:id/edit`)**
+- [ ] **Open is not an edit** — open your recipe's edit screen and wait. No key is written, and there's no banner.
+- [ ] **Refresh mid-edit** — change the title and a step, wait a second, then refresh. The banner appears **after** the recipe finishes loading, and Restore applies your edits on top of the loaded ingredients and steps (stored step photos still show).
+- [ ] **Undo back to the original** — change the title, wait, then type it back exactly. The key disappears.
+- [ ] **Recipe-scoped** — with a pending edit backup on recipe A, open recipe B's edit screen: no banner. `/new` doesn't offer A's edits either.
+- [ ] **Delete clears it** — leave an edit backup on a recipe, then delete the recipe from its detail page. Its key is gone.
+
+**Isolation & resilience**
+- [ ] **User-scoped** — leave a backup on `/new` as account A, sign out, and sign in as account B on the same browser. `/new` shows no banner for B. Sign back in as A and the banner is there.
+- [ ] **Private mode / no storage** — Safari private window (or block site data): the editor works normally, with no errors, no banner and nothing saved.
+- [ ] **Corrupt entry** — set the key's value to `{not json` in DevTools and reload. No banner, the key is dropped, and the editor works.
+
+---
+
 ## Automated tests (Vitest)
 
-Pure logic in `src/lib/` is unit-tested with Vitest — no browser, no Supabase, no mocks. Run the suite with:
+Logic in `src/lib/` is unit-tested with Vitest — no browser, no Supabase, no mocks (the one impure module, `authRedirect`, gets stubbed globals instead). Run the suite with:
 
 ```bash
 npm test
 ```
 
-**273 specs across 15 files**, all colocated as `src/lib/<name>.test.js` (the dragSortCore/shoppingListCore convention). Covered: `dragSortCore`, `shoppingListCore`, `ingredientSections`, `dialGeometry`, `recipeImport`, `dietaryTags`, and — added in the Stage 20 §3.1 sweep — `scaleQuantity`, `parseQuantity`, `parseDuration`, `week`, `measurementUnits`. The mobile-IME fix added `imeComposition` plus `repairReversedUnit` specs in `measurementUnits.test.js`; the mobile ingredient rework added `appendFraction` specs to `parseQuantity.test.js` and unit-group / `COMMON_UNITS` / `isCanonicalUnit` specs to `measurementUnits.test.js`; the step-timer work added `previewDuration` specs to `parseDuration.test.js` and `dialCanRepresent` specs to `dialGeometry.test.js`; the first-load tap fix added `pendingToggles` (the overlay that keeps a bookmark, like or follow tapped during the first load). CI runs `npm test` and fails the build on red. The approach, and how to add specs for a new pure function, is written up in [teachings/testing-pure-functions.md](./teachings/testing-pure-functions.md).
+**294 specs across 15 files**, all colocated as `src/lib/<name>.test.js` (the dragSortCore/shoppingListCore convention). Covered: `dragSortCore`, `shoppingListCore`, `ingredientSections`, `dialGeometry`, `recipeImport`, `dietaryTags`, and — added in the Stage 20 §3.1 sweep — `scaleQuantity`, `parseQuantity`, `parseDuration`, `week`, `measurementUnits`. The mobile-IME fix added `imeComposition` plus `repairReversedUnit` specs in `measurementUnits.test.js`; the mobile ingredient rework added `appendFraction` specs to `parseQuantity.test.js` and unit-group / `COMMON_UNITS` / `isCanonicalUnit` specs to `measurementUnits.test.js`; the step-timer work added `previewDuration` specs to `parseDuration.test.js` and `dialCanRepresent` specs to `dialGeometry.test.js`. Step dictation added `dictation` (37 specs for the availability, error-code and empty-session rules). CI runs `npm test` and fails the build on red. The approach, and how to add specs for a new pure function, is written up in [teachings/testing-pure-functions.md](./teachings/testing-pure-functions.md).
 
 These are *unit* tests of pure functions only. The core journeys get a browser-level pass from the smoke suite below; everything else about component and hook behavior is still exercised by the manual checklists above.
 
