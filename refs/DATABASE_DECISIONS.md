@@ -112,7 +112,8 @@ Each entry captures a decision, the reason behind it, and the tradeoff accepted.
 - `supabase_migration_025_allergen_dietary.sql` — adds four `TEXT[] NOT NULL DEFAULT '{}'` columns + four GIN indexes (Stage N, allergen/dietary filter): `recipes.allergens` + `recipes.dietary` (author-declared), `profiles.allergen_exclusions` + `profiles.dietary_requirements` (per-user filter prefs). Mirrors migration 002's tags column shape exactly — GIN because the filter uses array overlap/containment (`&&`, `@>`, `<@`), which a B-tree can't serve. No RLS changes: recipes columns ride the existing `is_public OR auth.uid() = author_id` policy; profiles already has owner-only UPDATE (the migration-010 trigger only reverts `is_admin` tampering). Allergens are declared, never inferred from ingredients — see "Author-declared allergens (migration 025, Stage N)" below. **Note:** the `recipes_with_counts` view (014) snapshots its columns and won't expose the new fields until recreated — a carry-forward for the Stage N filter item. Idempotent (`ADD COLUMN IF NOT EXISTS` + `CREATE INDEX IF NOT EXISTS`).
 - `supabase_migration_026_recipes_with_counts_allergens.sql` — DROP+CREATEs the `recipes_with_counts` view (migration 014) so it exposes the `allergens`/`dietary` columns migration 025 added (Stage N filter behavior). The likes-sort grid path reads from this view; without the refresh those fields arrive undefined and the client-side allergen filter treats them as empty — a false negative that slips an allergen past an exclusion (the exact harm the feature prevents). DROP+CREATE rather than `CREATE OR REPLACE` because 025 appended the columns *before* the view's `like_count`, changing column order (which `CREATE OR REPLACE VIEW` forbids). `security_invoker = true` + the anon/authenticated GRANT re-applied identically. No DB object depends on the view (only App.jsx queries it), so a plain DROP is safe. Idempotent (`DROP ... IF EXISTS` + `CREATE`). See "Author-declared allergens (migration 025, Stage N)" above.
 - `supabase_migration_029_recipe_drafts.sql` — adds `recipes.published_at TIMESTAMPTZ DEFAULT now()` (Stage 23b; NULL = draft) with a first-run-only backfill from `created_at`, a BEFORE trigger that stamps the publish time server-side and keeps it once set, author-only visibility for drafts on `recipes`, `ingredients` and `steps` (the admin SELECT overrides from 009 now stop at published recipes), the follower notification moved to the moment a public recipe is first published, and a DROP + CREATE of `recipes_with_counts`. Apply before the 23b client deploys. See "Recipe drafts (migration 029, Stage 23b)" below. Idempotent.
-- Future migrations: `supabase_migration_030_*.sql`, etc. *(020 = `comment_photos`, not separately written up in this list; 027 and 028 are written up in their own sections below.)*
+- `supabase_migration_030_security_fixes.sql` — photo ownership rules on `storage.objects`, comments that follow their recipe's visibility, `is_aal2()` on the admin SELECT and report UPDATE policies, and guards on new profiles, new reports and taken usernames. No app change. See "Access hardening (migration 030)" below. Idempotent.
+- Future migrations: `supabase_migration_031_*.sql`, etc. *(020 = `comment_photos`, not separately written up in this list; 027 and 028 are written up in their own sections below.)*
 
 **Why manual / no Supabase CLI yet:**
 - Solo side project — the migration cadence is slow enough that the Dashboard's SQL editor is faster than wiring up the CLI.
@@ -766,6 +767,23 @@ A mobile IME bug (see the Ad-hoc polish entry in [ROADMAP.md](./ROADMAP.md), fix
 **Known gaps, accepted.**
 - **Photos.** A draft's cover and step photos sit in the same public buckets as every other recipe's, so anyone with the exact URL can load them. That's the existing private-recipe storage gap (see "Bucket privacy for private recipes" below), and the URLs contain random ids.
 - **Data export.** `export_user_data()` (migration 016) lists recipe columns explicitly and doesn't include `published_at`, so drafts are exported alongside published recipes without a flag. Adding the field is a one-line change for the next migration that touches the function.
+
+---
+
+## Access hardening (migration 030)
+
+**Decision:** six access rules tightened in one migration, with no app change.
+
+- **Photos belong to their uploader.** Only the uploader (`storage.objects.owner_id`) can replace, delete or list a file in the three photo buckets. Uploads must go to your own folder (`recipe-images/<user id>/`), a recipe you wrote (`recipe-steps/<recipe id>/`) or a recipe you can see (`comment-photos/<recipe id>/`). This supersedes the per-bucket dashboard policies described in the Storage sections above, and puts the storage rules in git.
+- **Why a RESTRICTIVE policy.** The dashboard rules were never in a migration, so their names aren't known here, and a permissive policy can only widen access. A restrictive one is ANDed with whatever exists. A permissive twin makes a fresh project work with no dashboard rules. Other buckets are unaffected, and public photo links don't go through these policies.
+- **Comments follow their recipe.** SELECT and INSERT require the recipe to be visible to the caller, through the recipes policies themselves, so a later visibility change carries over. Authors of comments always see their own, so they can still delete them.
+- **Admin reads need aal2.** Viewing private recipes, ingredients, steps and reports, and updating reports, now require `is_aal2()`, as deletes have since migration 027. An admin who hasn't entered a code sees what a normal user sees.
+- **New rows can't claim privileges.** `prevent_self_admin_grant()` also covers INSERT, and new reports always start open and unresolved.
+- **Taken usernames don't block sign-up.** `handle_new_user()` adds part of the account's random id when the name is taken.
+
+**Verified.** Checked through the real API on a local Supabase (Auth, PostgREST and Storage), as an author, another user, a signed-out visitor and an admin with and without a code, both with and without the dashboard storage rules, and applied twice.
+
+**Tradeoff.** If a comment photo uploads but the recipe turns private before the comment is saved, the comment is refused. The app then deletes the photo, as it does for any failed comment.
 
 ---
 
